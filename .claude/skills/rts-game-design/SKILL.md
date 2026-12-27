@@ -13,7 +13,10 @@ Read `docs/DESIGN.md` for the full design. This skill is the checklist you must 
 - Every player action (human or AI) goes through `issueCommand(world, playerId, Command)`. AI has no privileged API — this keeps lockstep multiplayer possible.
 - Render reads `World` + drains `world.events`; it never mutates sim state.
 
-## 2. RTS control standard
+## 2. Control standard
+**Simple controls are the default** (`ui/simpleControls.ts`, `ui/tapModel.ts`, `ui/tapMenu.ts`, `sim/home.ts`): tap a free room or its sign = settle, free cell = build menu, own building = upgrade menu, door = one-tap seal, aisle = walk, outside = ask first, drag = pan. Rooms (`config/rooms.ts`, `docs/DESIGN.md` §13) differ in cells and doors; one cell = one 2×2 building, and a warden inside its own room builds and repairs without walking. After touching rooms, check the per-room table of `npm run simulate`. New player actions must be reachable with taps alone, and menus only list what is unlocked. Both schemes emit the same `Command`s. Classic scripts pass `?controls=classic`; run `npm run playtest:simple` as well.
+
+Classic scheme (`?controls=classic` or the menu toggle):
 | Input | Behaviour |
 |---|---|
 | LMB click / drag | select unit/building / box select (own units first, then buildings) |
@@ -72,3 +75,6 @@ Feedback requirement: click marker and UI response in the same frame as input; s
 8. Fast-forward (`window.__game.debug.fastForward(sec)`) to verify victory and defeat screens.
 9. `npm test` and `npm run simulate` pass.
 10. `npm run playtest:late`: dev jumps to 7/10/12 min, barracks training, army attack-move, tower statuses, Blood Moon evolution.
+
+## 8. Art direction: ink and lamplight
+Default look (`render/inkStyle.ts`, `ink.css`, `docs/DESIGN.md` §14): black pen on paper; only fire and amber have colour. New overlay colours go through `tint()` / `tone()`, new HUD states get a `body.ink` rule. Never tell players or states apart by hue alone: use crests, shape or ink weight. Every upgrade level must look visibly richer: check `node scripts/shots-levels.mjs`; check all screens with `node scripts/shots-all.mjs`.

@@ -111,11 +111,11 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     category: 'wall',
     levelNames: ['木栅', '石墙', '铁箍墙', '黑曜墙', '晶壁'],
     levels: [
-      { cost: 12, hp: 350, armor: 3, time: 2 },
-      { cost: 40, hp: 900, armor: 6, time: 3 },
-      { cost: 140, hp: 2200, armor: 10, time: 4, reqLab: 1 },
-      { cost: 420, hp: 5200, armor: 14, time: 5, reqLab: 2 },
-      { cost: 1200, hp: 12000, armor: 18, time: 6, reqLab: 3 },
+      { cost: 25, hp: 350, armor: 3, time: 2 },
+      { cost: 100, hp: 900, armor: 6, time: 3 },
+      { cost: 350, hp: 2200, armor: 10, time: 4, reqLab: 1 },
+      { cost: 1050, hp: 5200, armor: 14, time: 5, reqLab: 2 },
+      { cost: 3000, hp: 12000, armor: 18, time: 6, reqLab: 3 },
     ],
   },
   gate: {
@@ -127,11 +127,11 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     category: 'wall',
     levelNames: ['藤门', '石门', '铁门', '黑曜门', '晶门'],
     levels: [
-      { cost: 20, hp: 260, armor: 3, time: 2 },
-      { cost: 55, hp: 650, armor: 6, time: 3 },
-      { cost: 170, hp: 1600, armor: 10, time: 4, reqLab: 1 },
-      { cost: 480, hp: 3700, armor: 14, time: 5, reqLab: 2 },
-      { cost: 1350, hp: 8500, armor: 18, time: 6, reqLab: 3 },
+      { cost: 35, hp: 260, armor: 3, time: 2 },
+      { cost: 130, hp: 650, armor: 6, time: 3 },
+      { cost: 420, hp: 1600, armor: 10, time: 4, reqLab: 1 },
+      { cost: 1200, hp: 3700, armor: 14, time: 5, reqLab: 2 },
+      { cost: 3400, hp: 8500, armor: 18, time: 6, reqLab: 3 },
     ],
   },
   bolt: {
@@ -314,8 +314,8 @@ export const HUNTER = {
  */
 export const HUNTER_PACK = {
   count: 2,
-  hpMult: 0.7,
-  dmgMult: 0.67,
+  hpMult: 0.74,
+  dmgMult: 0.76,
   incomeShare: 0.75, // passive soulfire, tithe and passive xp per hunter
   names: ['噬林魔·赤瞳', '噬林魔·灰鬃'],
   colors: ['#c23b2a', '#7a4ad0'],
@@ -422,6 +422,8 @@ export const AI = {
   safeRepairDist: 4, // tiles from hunter
   turretAvoidFactor: 1.0,
   hunterRiskTolerance: 1.0, // job time multiplier the hunter accepts under tower fire
+  humanFirstPick: 6, // seconds AI wardens let human wardens choose a room first
+  harvesterCellShare: 0.5, // AI wardens: at most this share of a room's cells becomes harvesters
   maxTowerToEcoRatio: 1.3, // AI wardens: tower investment cap relative to economy investment
 };
 
@@ -443,7 +445,7 @@ export interface StrategyProfile {
 }
 export const STRATEGIES: Record<string, StrategyProfile> = {
   balanced: { label: '均衡流', hold: 15, towerFactor: 1.0, ecoFirst: false, doubleWall: false, route: 'balanced', maxHarvesters: 5 },
-  eco: { label: '经济流', hold: 12, towerFactor: 0.7, ecoFirst: true, doubleWall: false, route: 'eco', maxHarvesters: 6 },
+  eco: { label: '经济流', hold: 15, towerFactor: 0.85, ecoFirst: true, doubleWall: false, route: 'eco', maxHarvesters: 6 },
   turret: { label: '炮塔流', hold: 11, towerFactor: 1.7, ecoFirst: false, doubleWall: false, route: 'turret', maxHarvesters: 4 },
   legion: { label: '军团流', hold: 13, towerFactor: 0.7, ecoFirst: false, doubleWall: false, route: 'legion', maxHarvesters: 4 },
 };

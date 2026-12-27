@@ -3,6 +3,10 @@
  * rolling ink-outlined hills dotted with round trees, and drifting fireflies / petals / leaves.
  * Pure Canvas 2D, no assets.
  */
+import { buildingSprite } from '../render/buildingSprites';
+import { SPRITE_RES } from '../render/draw';
+import { drawHearth, INK_ART, tone } from '../render/inkStyle';
+
 export type SceneMode = 'night' | 'dawn' | 'ash';
 
 interface Mote {
@@ -75,6 +79,52 @@ const PALETTES: Record<SceneMode, Palette> = {
   },
 };
 
+/** The same three scenes in ink: grey paper, black woods, and amber wherever something burns. */
+const INK_PALETTES: Record<SceneMode, Palette> = {
+  night: {
+    sky: ['#4a443e', '#8d8578', '#e2d3b0'],
+    glow: 'rgba(255, 196, 104, 0.5)',
+    orb: '#f7f1e3',
+    orbAt: [0.8, 0.17],
+    crescent: true,
+    stars: 70,
+    clouds: '#a39b8d',
+    hills: ['#b9af9b', '#8f8677', '#2a2521'],
+    trees: ['#d8cfbb', '#b3aa98', '#3a342f'],
+    ink: '#1d1916',
+    mote: '255, 186, 70',
+    rise: true,
+  },
+  dawn: {
+    sky: ['#efe7d4', '#fbf0d2', '#ffdc96'],
+    glow: 'rgba(255, 190, 80, 0.55)',
+    orb: '#ffb02e',
+    orbAt: [0.5, 0.62],
+    crescent: false,
+    stars: 0,
+    clouds: '#fffaf0',
+    hills: ['#f3ead6', '#e2d8c2', '#cfc4ad'],
+    trees: ['#fffaf0', '#f7f1e3', '#e9e0cc'],
+    ink: '#1d1916',
+    mote: '240, 150, 30',
+    rise: false,
+  },
+  ash: {
+    sky: ['#1d1916', '#4a443e', '#8d8578'],
+    glow: 'rgba(255, 120, 30, 0.28)',
+    orb: '#1d1916',
+    orbAt: [0.76, 0.2],
+    crescent: false,
+    stars: 25,
+    clouds: '#5a534b',
+    hills: ['#6f675c', '#4a443e', '#1d1916'],
+    trees: ['#857d73', '#5a534b', '#2a2521'],
+    ink: '#120f0d',
+    mote: '255, 140, 40',
+    rise: true,
+  },
+};
+
 /** Deterministic tiny PRNG so the scenery is stable between frames and resizes. */
 function rng(seed: number): () => number {
   let s = seed >>> 0;
@@ -101,6 +151,20 @@ function inkStroke(ctx: C2D, ink: string, lw: number): void {
   ctx.stroke();
 }
 
+/** A few slanted pen strokes on the shaded side of a shape. */
+function penHatch(ctx: C2D, x: number, y: number, s: number, ink: string): void {
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const px = x + i * s * 0.17;
+    const len = s * (1 - i * 0.12);
+    ctx.moveTo(px, y + len * 0.2);
+    ctx.lineTo(px - len * 0.45, y + len);
+  }
+  ctx.stroke();
+}
+
 /** Round storybook tree: a stubby trunk and a puffy canopy of overlapping circles. */
 function roundTree(ctx: C2D, x: number, y: number, s: number, fill: string, ink: string, r: () => number): void {
   ctx.beginPath();
@@ -109,7 +173,7 @@ function roundTree(ctx: C2D, x: number, y: number, s: number, fill: string, ink:
   ctx.lineTo(x + s * 0.05, y - s * 0.55);
   ctx.lineTo(x + s * 0.08, y);
   ctx.closePath();
-  ctx.fillStyle = '#8a6a5a';
+  ctx.fillStyle = tone('#8a6a5a', '#6f675c');
   ctx.fill();
   inkStroke(ctx, ink, Math.max(1.5, s * 0.035));
   const puffs: [number, number, number][] = [];
@@ -128,6 +192,10 @@ function roundTree(ctx: C2D, x: number, y: number, s: number, fill: string, ink:
   ctx.fill();
   inkStroke(ctx, ink, Math.max(1.8, s * 0.04));
   ctx.fill(); // repaint the fill so only the outer silhouette keeps its ink
+  if (INK_ART) {
+    penHatch(ctx, x + s * 0.02, y - s * 0.94, s * 0.3, ink);
+    return;
+  }
   ctx.fillStyle = 'rgba(255,255,255,0.18)';
   ctx.beginPath();
   ctx.arc(x - s * 0.12, y - s * 0.98, s * 0.12, 0, Math.PI * 2);
@@ -271,10 +339,10 @@ export class Backdrop {
 
   constructor(
     private canvas: HTMLCanvasElement,
-    mode: SceneMode,
+    private mode: SceneMode,
   ) {
     this.ctx = canvas.getContext('2d')!;
-    this.pal = PALETTES[mode];
+    this.pal = (INK_ART ? INK_PALETTES : PALETTES)[mode];
     window.addEventListener('resize', this.onResize);
     this.resize();
     this.raf = requestAnimationFrame((n) => this.frame(n));
@@ -316,7 +384,7 @@ export class Backdrop {
 
     const g = o.createRadialGradient(w / 2, h * 0.85, 0, w / 2, h * 0.85, Math.max(w, h) * 0.6);
     g.addColorStop(0, pal.glow);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
+    g.addColorStop(1, pal.glow.replace(/[\d.]+\)$/, '0)')); // same hue, or the fade turns sooty
     o.fillStyle = g;
     o.fillRect(0, 0, w, h);
 
@@ -329,8 +397,8 @@ export class Backdrop {
     const oy = h * pal.orbAt[1];
     const or = Math.min(w, h) * (pal.crescent ? 0.06 : 0.08);
     const og = o.createRadialGradient(ox, oy, or * 0.5, ox, oy, or * 3.5);
-    og.addColorStop(0, `${pal.orb}88`);
-    og.addColorStop(1, 'rgba(0,0,0,0)');
+    og.addColorStop(0, INK_ART && this.mode === 'ash' ? 'rgba(255,130,30,0.7)' : `${pal.orb}88`);
+    og.addColorStop(1, INK_ART && this.mode === 'ash' ? 'rgba(255,130,30,0)' : `${pal.orb}00`);
     o.fillStyle = og;
     o.fillRect(0, 0, w, h);
     if (pal.crescent) drawCrescent(o, ox, oy, or, pal.orb, pal.ink);
@@ -339,7 +407,7 @@ export class Backdrop {
       o.arc(ox, oy, or, 0, Math.PI * 2);
       o.fillStyle = pal.orb;
       o.fill();
-      inkStroke(o, pal.ink, 2.5);
+      inkStroke(o, INK_ART && this.mode === 'ash' ? '#ffb02e' : pal.ink, 2.5);
     }
 
     const cr = rng(7);
@@ -350,12 +418,54 @@ export class Backdrop {
     const amps = [h * 0.05, h * 0.045, h * 0.04];
     for (let i = 0; i < 3; i++) drawHillRow(o, w, h, bases[i], amps[i], sizes[i], pal.hills[i], pal.trees[i], pal.ink, 17 + i * 31);
 
+    if (INK_ART) this.paintHome(o, w, h, bases[2], amps[2], 17 + 2 * 31);
+
     // soft vignette, like the edge of an old picture book
     const v = o.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.4, w / 2, h / 2, Math.max(w, h) * 0.8);
     v.addColorStop(0, 'rgba(0,0,0,0)');
-    v.addColorStop(1, 'rgba(40,25,30,0.45)');
+    v.addColorStop(1, tone('rgba(40,25,30,0.45)', 'rgba(29,25,22,0.45)'));
     o.fillStyle = v;
     o.fillRect(0, 0, w, h);
+  }
+
+  /** The lit home on the near hill, and in the dark scenes something watching it from the woods. */
+  private paintHome(o: CanvasRenderingContext2D, w: number, h: number, base: number, amp: number, seed: number): void {
+    const lit = this.mode !== 'ash';
+    const x = w * 0.11;
+    const y = hillY(x, base, amp, seed);
+    const k = Math.max(1.1, h / 520);
+    if (lit) {
+      const g = o.createRadialGradient(x, y - 30 * k, 0, x, y - 30 * k, 190 * k);
+      g.addColorStop(0, 'rgba(255, 190, 80, 0.75)');
+      g.addColorStop(1, 'rgba(255, 190, 80, 0)');
+      o.fillStyle = g;
+      o.fillRect(x - 200 * k, y - 230 * k, 400 * k, 400 * k);
+    }
+    const spr = buildingSprite('shelter', 0, '#ffffff', 0);
+    const sw = spr.width / SPRITE_RES;
+    const sh = spr.height / SPRITE_RES;
+    o.save();
+    o.translate(x, y);
+    o.scale(k, k);
+    o.drawImage(spr, -sw / 2, -sh + 14, sw, sh);
+    if (lit) drawHearth(o, 0, -26, 0);
+    o.restore();
+    if (this.mode === 'dawn') return;
+    // two pairs of eyes between the trees on the far side
+    for (const [ex, dy, s] of [[0.86, -34, 5], [0.93, -22, 4]]) {
+      const px = w * ex;
+      const py = hillY(px, base, amp, seed) + dy;
+      for (const side of [-1, 1]) {
+        o.fillStyle = 'rgba(255, 132, 32, 0.35)';
+        o.beginPath();
+        o.arc(px + side * s * 1.5, py, s * 1.7, 0, Math.PI * 2);
+        o.fill();
+        o.fillStyle = '#ffb02e';
+        o.beginPath();
+        o.ellipse(px + side * s * 1.5, py, s * 0.8, s, 0, 0, Math.PI * 2);
+        o.fill();
+      }
+    }
   }
 
   private spawn(w: number, h: number, anywhere: boolean): Mote {

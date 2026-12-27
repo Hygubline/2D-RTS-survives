@@ -11,6 +11,7 @@
     "simulate": "tsx scripts/simulate.ts",
     "typecheck": "tsc --noEmit",
     "playtest": "node scripts/playtest.mjs",
+    "playtest:simple": "node scripts/playtest-simple.mjs",
     "playtest:late": "node scripts/playtest-late.mjs",
     "server": "tsx server/main.ts",
     "playtest:net": "node scripts/playtest-net.mjs"

@@ -1,4 +1,5 @@
 import { BUILDINGS, DT, investedValue, SURVIVOR, TILE } from '../config/balance';
+import { inRoom, ownRoomOf } from './home';
 import { tileCenter, tileOf } from './grid';
 import { findPath, nearestPassable, passCost, smoothPath, walkableLine, type TileRect } from './pathfinding';
 import { ARMY_RULES } from '../config/lategame';
@@ -154,6 +155,22 @@ function doAttack(world: World, u: Unit, o: Extract<Order, { type: 'attack' }>):
   }
 }
 
+type Site = Pick<Building, 'tx' | 'ty' | 'size'>;
+
+/** Close enough to work on it: next to it, or anywhere inside the own room it stands in. */
+function canWork(world: World, u: Unit, b: Site): boolean {
+  if (distToBuilding(u.x, u.y, b as Building) <= SURVIVOR.buildRange * TILE) return true;
+  const g = ownRoomOf(world, u.owner, b);
+  return !!g && inRoom(g, tileOf(u.x), tileOf(u.y));
+}
+
+/** Walk until canWork: to the aisle of the own room, else right up to the site. */
+function goToWork(world: World, u: Unit, b: Site, key: string): void {
+  const g = ownRoomOf(world, u.owner, b);
+  if (g) ensurePath(world, u, { x0: g.cx, y0: g.cy, x1: g.cx, y1: g.cy }, `h${g.id}`);
+  else ensurePath(world, u, rectAround(b as Building, 1), key);
+}
+
 function doBuild(world: World, u: Unit, o: Extract<Order, { type: 'build' }>): void {
   const def = BUILDINGS[o.btype];
   const p = world.players[u.owner];
@@ -163,10 +180,9 @@ function doBuild(world: World, u: Unit, o: Extract<Order, { type: 'build' }>): v
     return workOn(world, u, site);
   }
   const fake = { tx: o.tx, ty: o.ty, size: def.size } as Building;
-  const d = distToBuilding(u.x, u.y, fake);
-  if (d > SURVIVOR.buildRange * TILE) {
-    ensurePath(world, u, rectAround(fake, 1), `b${o.tx},${o.ty}`);
-    if (u.pathIdx >= u.path.length && distToBuilding(u.x, u.y, fake) > SURVIVOR.buildRange * TILE) {
+  if (!canWork(world, u, fake)) {
+    goToWork(world, u, fake, `b${o.tx},${o.ty}`);
+    if (u.pathIdx >= u.path.length) {
       msg(world, u.owner, '无法到达建造位置', 'warn');
       completeOrder(u);
     }
@@ -196,8 +212,8 @@ function doBuild(world: World, u: Unit, o: Extract<Order, { type: 'build' }>): v
 }
 
 function workOn(world: World, u: Unit, site: Building): void {
-  if (distToBuilding(u.x, u.y, site) > SURVIVOR.buildRange * TILE) {
-    ensurePath(world, u, rectAround(site, 1), `w${site.id}`);
+  if (!canWork(world, u, site)) {
+    goToWork(world, u, site, `w${site.id}`);
     if (u.pathIdx >= u.path.length) completeOrder(u);
     return;
   }
@@ -219,8 +235,8 @@ function doRepair(world: World, u: Unit, o: Extract<Order, { type: 'repair' }>):
   if (!b || !b.alive) return completeOrder(u);
   if (b.constructing) return workOn(world, u, b);
   if (b.hp >= b.maxHp) return completeOrder(u);
-  if (distToBuilding(u.x, u.y, b) > SURVIVOR.buildRange * TILE) {
-    ensurePath(world, u, rectAround(b, 1), `r${b.id}`);
+  if (!canWork(world, u, b)) {
+    goToWork(world, u, b, `r${b.id}`);
     if (u.pathIdx >= u.path.length) completeOrder(u);
     return;
   }

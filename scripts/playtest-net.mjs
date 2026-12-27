@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright';
 
-const URL = process.env.URL ?? 'http://localhost:5199/';
+const URL = process.env.URL ?? 'http://localhost:5199/?controls=classic';
 const PORT = 8799;
 const results = [];
 const check = (name, ok, detail = '') => {

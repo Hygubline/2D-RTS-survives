@@ -5,14 +5,23 @@
  *
  *   npm run simulate              # 24 matches
  *   npm run simulate -- 48        # more matches
+ *
+ * Matches are independent, so they are split over a few worker processes and the sums merged.
  */
+import { spawn } from 'node:child_process';
+import { cpus } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { armorMultiplier, BUILDINGS, STRATEGIES } from '../src/config/balance';
 import { ECON, PHASES, perkAt } from '../src/config/lategame';
 import { stepWorld } from '../src/sim/step';
+import { homeOf, roomCapacity } from '../src/sim/home';
 import { isArmy, type World } from '../src/sim/types';
 import { createWorld, playerIncome, unitStats } from '../src/sim/world';
 
 const N = Number(process.argv[2] ?? 24);
+/** worker mode: play matches first, first+step, ... and print the raw sums as JSON */
+const SHARD = process.env.SIM_SHARD?.split('/').map(Number);
+const WORKERS = Math.min(N, 6, Math.max(1, Math.floor(cpus().length / 2)));
 const ROUTES = Object.keys(STRATEGIES);
 const SNAP_MIN = [3.5, 7, 10, 12];
 
@@ -28,6 +37,13 @@ interface RouteAgg {
   altars: number;
 }
 
+interface RoomAgg {
+  seats: number;
+  alive: number;
+  deaths: number;
+  earned: number;
+}
+
 interface Snap {
   n: number;
   income: number; // avg per warden
@@ -40,6 +56,8 @@ interface Snap {
 }
 
 const routes = new Map<string, RouteAgg>(ROUTES.map((r) => [r, { seats: 0, alive: 0, wins: 0, deaths: 0, earned: 0, income: SNAP_MIN.map(() => 0), hunterDmg: 0, army: 0, altars: 0 }]));
+/** by free cells of the room a warden lives in at 3.5 min */
+const rooms = new Map<string, RoomAgg>();
 const snaps: Snap[] = SNAP_MIN.map(() => ({ n: 0, income: 0, towerDps: 0, armyDps: 0, armyCount: 0, hunterLv: 0, hunterEhp: 0, index: 0 }));
 const reasons = new Map<string, number>();
 let hunterWins = 0;
@@ -87,15 +105,23 @@ function snapshot(w: World, i: number): void {
   for (const p of wardens) routes.get(p.strategy)!.income[i] += playerIncome(w, p.id);
 }
 
-for (let g = 0; g < N; g++) {
+function playMatch(g: number): void {
   const strategies = ROUTES.map((_, i) => ROUTES[(i + g) % ROUTES.length]);
   const w = createWorld({ seed: 1000 + g * 7919, humanControlled: false, strategies });
   let snapIdx = 0;
+  const roomOf = new Map<number, string>();
   let altarSeen = false;
   while (!w.winner) {
     stepWorld(w);
     w.events.length = 0;
-    if (snapIdx < SNAP_MIN.length && w.time >= SNAP_MIN[snapIdx] * 60) snapshot(w, snapIdx++);
+    if (snapIdx < SNAP_MIN.length && w.time >= SNAP_MIN[snapIdx] * 60) {
+      if (snapIdx === 0)
+        for (const p of w.players) {
+          const room = homeOf(w, p.id)?.grove;
+          if (room) roomOf.set(p.id, `${String(roomCapacity(room)).padStart(2)} cells, ${room.doors} door${room.doors > 1 ? 's' : ''}`);
+        }
+      snapshot(w, snapIdx++);
+    }
     if (!altarSeen && [...w.buildings.values()].some((b) => b.btype === 'altar')) {
       altarSeen = true;
       altarBuilt++;
@@ -113,6 +139,9 @@ for (let g = 0; g < N; g++) {
     if (p.faction !== 'survivor') continue;
     const a = routes.get(p.strategy)!;
     const alive = !!w.units.get(p.unitId)?.alive;
+    const key = roomOf.get(p.id) ?? 'no room';
+    const ra = rooms.get(key) ?? { seats: 0, alive: 0, deaths: 0, earned: 0 };
+    rooms.set(key, { seats: ra.seats + 1, alive: ra.alive + (alive ? 1 : 0), deaths: ra.deaths + p.deaths, earned: ra.earned + p.totalEarned });
     a.seats++;
     if (alive) a.alive++;
     if (alive && w.winner === 'survivor') a.wins++;
@@ -122,6 +151,53 @@ for (let g = 0; g < N; g++) {
     a.army += p.stats.armyTrained;
   }
   process.stdout.write(`match ${g + 1}/${N}: ${w.winner} by ${w.endReason} @ ${(w.time / 60).toFixed(1)}min, hunter lv${h.level}${h.evolved ? ' (evolved)' : ''}, kills ${h.kills}, army slain ${h.unitsSlain}\n`);
+}
+
+/** Add a worker's sums into ours: numbers add up, arrays and objects element by element. */
+function merge<T>(a: T, b: T): T {
+  if (typeof a === 'number') return (a + (b as number)) as T;
+  if (Array.isArray(a)) return a.map((x, i) => merge(x, (b as unknown[])[i])) as T;
+  return Object.fromEntries(Object.entries(a as object).map(([k, v]) => [k, merge(v, (b as Record<string, unknown>)[k])])) as T;
+}
+
+interface Sums {
+  routes: [string, RouteAgg][];
+  rooms: [string, RoomAgg][];
+  reasons: [string, number][];
+  snaps: Snap[];
+  totals: number[];
+}
+
+function runShard(i: number): Promise<Sums> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), String(N)], { env: { ...process.env, SIM_SHARD: `${i}/${WORKERS}` }, stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    child.stdout.on('data', (d: Buffer) => (out += d));
+    child.on('close', (code) => {
+      const at = out.indexOf('JSON');
+      if (code !== 0 || at < 0) return reject(new Error(`worker ${i} failed (exit ${code})`));
+      process.stdout.write(out.slice(0, at));
+      resolve(JSON.parse(out.slice(at + 4)) as Sums);
+    });
+  });
+}
+
+if (SHARD) {
+  for (let g = SHARD[0]; g < N; g += SHARD[1]) playMatch(g);
+  const sums: Sums = { routes: [...routes], rooms: [...rooms], reasons: [...reasons], snaps, totals: [hunterWins, totalLen, evolvedAt, evolvedN, altarBuilt] };
+  process.stdout.write('JSON' + JSON.stringify(sums), () => process.exit(0));
+  await new Promise(() => {}); // wait for the flush above
+}
+for (const part of await Promise.all(Array.from({ length: WORKERS }, (_, i) => runShard(i)))) {
+  for (const [k, v] of part.routes) routes.set(k, merge(routes.get(k)!, v));
+  for (const [k, v] of part.rooms) rooms.set(k, rooms.has(k) ? merge(rooms.get(k)!, v) : v);
+  for (const [k, v] of part.reasons) reasons.set(k, (reasons.get(k) ?? 0) + v);
+  part.snaps.forEach((x, i) => (snaps[i] = merge(snaps[i], x)));
+  hunterWins += part.totals[0];
+  totalLen += part.totals[1];
+  evolvedAt += part.totals[2];
+  evolvedN += part.totals[3];
+  altarBuilt += part.totals[4];
 }
 
 const pct = (x: number) => `${(x * 100).toFixed(0)}%`;
@@ -150,6 +226,8 @@ for (const [r, a] of routes) {
     `${(STRATEGIES[r].label + ' ' + r).padEnd(16)} ${pct(a.alive / n).padStart(8)}  ${pct(a.wins / n).padStart(8)}  ${(a.deaths / n).toFixed(2).padStart(6)}  ${(a.earned / n).toFixed(0).padStart(6)}   ${a.income.map((x) => (x / n).toFixed(0).padStart(4)).join(' ')}   ${(a.hunterDmg / n).toFixed(0).padStart(9)}  ${(a.army / n).toFixed(1).padStart(4)}`,
   );
 }
+console.log('\n=== Rooms ===');
+for (const [k, a] of [...rooms].sort()) console.log(`${k.padEnd(18)} seats ${String(a.seats).padStart(3)}   alive@end ${pct(a.alive / a.seats).padStart(4)}   deaths ${(a.deaths / a.seats).toFixed(2)}   earned ${(a.earned / a.seats).toFixed(0).padStart(6)}`);
 const winRates = [...routes.values()].map((a) => a.wins / Math.max(1, a.seats));
 const spread = (Math.max(...winRates) - Math.min(...winRates)) * 100;
 console.log(`\nroute spread ${spread.toFixed(0)} pts (guardrail < 25)   hunter win-rate guardrail 30–55%: ${hunterWins / N >= 0.3 && hunterWins / N <= 0.55 ? 'OK' : 'OUT OF RANGE'}   dawn endings guardrail < 40%: ${(reasons.get('dawn') ?? 0) / N < 0.4 ? 'OK' : 'TOO MANY'}`);

@@ -7,6 +7,19 @@ export const ZOOM_LAG = 0.07;
 /** Wheel sensitivity: zoom factor = exp(-deltaY * this). One mouse notch (100) ≈ ×1.16. */
 export const WHEEL_ZOOM = 0.0015;
 
+/** Simple controls start wide, so there are rooms to choose from; settling moves the camera in. */
+export const SIMPLE_ZOOM = 0.6;
+/** tiles of forest kept visible around the own room */
+const ROOM_MARGIN = 3;
+const TOP_BAR = 56;
+
+/** Zoom at which a room and its hedge just fit on screen. */
+export function roomZoom(g: { x0: number; y0: number; x1: number; y1: number }, viewW: number, viewH: number): number {
+  const w = (g.x1 - g.x0 + 1 + ROOM_MARGIN * 2) * TILE;
+  const h = (g.y1 - g.y0 + 1 + ROOM_MARGIN * 2) * TILE;
+  return Math.max(1, Math.min(2.2, viewW / w, (viewH - TOP_BAR * 2) / h));
+}
+
 export class Camera {
   x = 0;
   y = 0;
@@ -14,7 +27,7 @@ export class Camera {
   viewW = 1;
   viewH = 1;
   readonly minZoom = 0.5;
-  readonly maxZoom = 1.8;
+  readonly maxZoom = 2.4;
   /** Follow mode: keep the tracked unit centred. Manual panning switches it off. */
   follow = false;
   /** Smooth zoom: the zoom eases toward targetZoom around a fixed screen anchor. */

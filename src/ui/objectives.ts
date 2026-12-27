@@ -3,6 +3,7 @@
  * finds them. Pure function of world state so it can be unit-tested and stays lockstep-safe.
  */
 import { PHASES } from '../config/lategame';
+import { homeOf } from '../sim/home';
 import type { Building, Grove, World } from '../sim/types';
 
 export interface Objective {
@@ -10,6 +11,8 @@ export interface Objective {
   key: string;
   done: boolean;
   progress?: string;
+  /** simple controls: one-tap helper shown while this step is current */
+  action?: { tap: string; label: string };
 }
 
 export interface ObjectiveState {
@@ -27,22 +30,14 @@ function myBuildings(world: World, me: number): Building[] {
   return out;
 }
 
-/** The grove whose ring contains the player's (first) shelter, if any. */
-function homeGrove(world: World, shelter: Building | undefined): Grove | null {
-  if (!shelter) return null;
-  const sx = shelter.tx + 1;
-  const sy = shelter.ty + 1;
-  let best: Grove | null = null;
-  let bestD = Infinity;
-  for (const g of world.groves) {
-    const d = Math.hypot(g.cx - sx, g.cy - sy);
-    if (d <= g.r + 1 && d < bestD) {
-      best = g;
-      bestD = d;
-    }
-  }
-  return best;
-}
+/** Wording for the tap controls, in the same order as the steps below. */
+const SIMPLE_STEPS: Pick<Objective, 'text' | 'key' | 'action'>[] = [
+  { text: '挑一间空房安家', key: '', action: { tap: 'settle', label: '帮我选' } },
+  { text: '点房里的空格，种琥珀泉', key: '' },
+  { text: '点闪烁的门口封门', key: '', action: { tap: 'seal', label: '一键封门' } },
+  { text: '点靠门的空格，建弩塔', key: '' },
+  { text: '点琥珀泉，升级它', key: '' },
+];
 
 function sealedGaps(world: World, g: Grove): number {
   let n = 0;
@@ -50,16 +45,16 @@ function sealedGaps(world: World, g: Grove): number {
   return n;
 }
 
-export function objectives(world: World, me: number): ObjectiveState {
+export function objectives(world: World, me: number, simple = false): ObjectiveState {
   const mine = myBuildings(world, me);
   const shelter = mine.find((b) => b.btype === 'shelter');
   const harvesters = mine.filter((b) => b.btype === 'harvester');
-  const grove = homeGrove(world, shelter);
+  const grove = homeOf(world, me)?.grove ?? null;
   const sealed = grove ? sealedGaps(world, grove) : 0;
   const gapTotal = grove ? grove.gaps.length : 0;
 
-  const items: Objective[] = [
-    { text: '在林间空地建造庇护所', key: 'Z', done: !!shelter },
+  const steps: Objective[] = [
+    { text: '在林间房间建造庇护所', key: 'Z', done: !!shelter },
     {
       text: `建造 ${HARVESTERS_WANTED} 座琥珀泉`,
       key: 'Q',
@@ -67,7 +62,7 @@ export function objectives(world: World, me: number): ObjectiveState {
       progress: `${Math.min(harvesters.length, HARVESTERS_WANTED)}/${HARVESTERS_WANTED}`,
     },
     {
-      text: '用壁垒 / 林门封住缺口',
+      text: '用壁垒 / 林门封住门口',
       key: 'W E',
       done: !!grove && sealed >= gapTotal,
       progress: grove ? `${sealed}/${gapTotal}` : undefined,
@@ -75,6 +70,7 @@ export function objectives(world: World, me: number): ObjectiveState {
     { text: '在墙后建一座弩塔', key: 'R', done: mine.some((b) => b.btype === 'bolt') },
     { text: '升级琥珀泉（选中后按 Q）', key: 'Q', done: harvesters.some((b) => b.level >= 1) },
   ];
+  const items = simple ? steps.map((s, i) => ({ ...s, ...SIMPLE_STEPS[i] })) : steps;
   const current = items.findIndex((i) => !i.done);
   const player = world.players[me];
   const visible = player.faction === 'survivor' && world.time < PHASES.midAt && current !== -1 && player.lives > 0 && !world.winner;

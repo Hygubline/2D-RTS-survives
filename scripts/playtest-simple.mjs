@@ -1,0 +1,240 @@
+// Simple-controls playtest: plays an opening with left taps only, on the real page.
+// Usage: npm run dev (port 5199) then: npm run playtest:simple
+import { chromium } from 'playwright';
+
+const URL = process.env.URL ?? 'http://localhost:5199/?seed=1';
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push(ok);
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`);
+};
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.setDefaultTimeout(5000);
+page.setDefaultNavigationTimeout(30000);
+const errors = [];
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+page.on('pageerror', (e) => errors.push(e.message));
+const ev = (fn, a) => page.evaluate(fn, a);
+const wait = (ms) => page.waitForTimeout(ms);
+const state = () => ev(() => window.__debug.state());
+const ff = (s) => ev((s) => window.__debug.fastForward(s), s);
+const shot = (n) => page.screenshot({ path: `playtest-shots/simple-${n}.png` });
+const mine = async (t) => (await state()).myBuildings.filter((b) => b.btype === t);
+const menuOpen = () => page.isVisible('#tap-menu');
+const entry = (a) => page.locator(`#tap-menu button[data-action="${a}"]`);
+const centre = async (tx, ty) => {
+  await ev(([x, y]) => window.__debug.centerOn((x + 0.5) * 32, (y + 0.5) * 32), [tx, ty]);
+  await wait(60);
+};
+const tap = async (tx, ty) => {
+  const p = await ev(([x, y]) => window.__debug.tileToScreen(x, y), [tx, ty]);
+  await page.mouse.click(p.x, p.y);
+  await wait(120);
+};
+const tapBuilding = async (id) => {
+  const p = await ev((i) => window.__debug.buildingScreen(i), id);
+  await page.mouse.click(p.x, p.y);
+  await wait(120);
+};
+/** run the game until the warden has no jobs left */
+const finishJobs = async (max = 60) => {
+  await wait(150); // let the command land
+  for (let i = 0; i < max && (await state()).unit?.orders; i++) await ff(1);
+};
+
+await page.goto(URL, { waitUntil: 'networkidle' });
+await shot('00-title');
+await page.click('#btn-start');
+await wait(500);
+check('simple controls are the default and hide the command card', !(await page.isVisible('#card')) && (await page.isVisible('#minimap')));
+await shot('01-start');
+
+await ff(7); // past the head start: the AI wardens have claimed their rooms
+// walking: tap open ground outside any clearing
+const s0 = await state();
+await tap(48, 53);
+let s = await state();
+check('tapping open ground walks there, no menu', s.unit.orders === 1 && !(await menuOpen()));
+
+// settle by tapping the nearest free clearing
+const g = s0.groves.filter((g) => g.claimedBy === -1).sort((a, b) => Math.hypot(a.cx * 32 - s0.unit.x, a.cy * 32 - s0.unit.y) - Math.hypot(b.cx * 32 - s0.unit.x, b.cy * 32 - s0.unit.y))[0];
+const before = (await state()).camera;
+const sign = await ev((c) => window.__debug.settleSigns().find((o) => o.cx === c.cx && o.cy === c.cy), g);
+const signs = await ev(() => window.__debug.settleSigns());
+check('every free room shows a sign on screen', signs.length >= 5 && signs.every((o) => o.x > 0 && o.y > 46 && o.x < 1440 && o.y < 900), `${signs.length} signs`);
+await page.mouse.click(sign.x, sign.y);
+await wait(120);
+const after = (await state()).camera;
+check('tapping its sign moves the view there and offers to settle', (await entry('tap:settle').isVisible()) && (before.x !== after.x || before.y !== after.y));
+await page.keyboard.press('Escape');
+await centre(g.cx, g.cy);
+await tap(g.cx, g.cy);
+await shot('02a-tap');
+check('tapping a free clearing offers to settle', await entry('tap:settle').isVisible());
+await entry('tap:settle').hover();
+await wait(80);
+await shot('02-settle');
+await entry('tap:settle').click();
+await finishJobs();
+const shelter = (await mine('shelter'))[0];
+check('one tap builds the shelter', !!shelter && !shelter.constructing);
+await wait(500);
+await shot('02b-room');
+const cam = (await state()).camera;
+const fits = await ev((c) => { const gr = window.__debug.world().groves.find((o) => o.cx === c.cx && o.cy === c.cy); const a = window.__debug.tileToScreen(gr.x0, gr.y0); const b = window.__debug.tileToScreen(gr.x1, gr.y1); return a.x > 0 && a.y > 46 && b.x < 1440 && b.y < 900; }, g);
+check('the camera moves in and the whole room fits the screen', cam.zoom > 1.4 && fits, `zoom ${cam.zoom.toFixed(2)}`);
+
+// two harvesters: tap an empty home tile, pick from the menu
+await centre(g.cx, g.cy);
+const free = () =>
+  ev((c) => {
+    const w = window.__debug.world();
+    const gr = w.groves.find((o) => o.cx === c.cx && o.cy === c.cy);
+    const planned = w.units.get(w.players[0].unitId).orders.filter((o) => o.type === 'build');
+    const ok = (x, y) => w.grid.buildable(x, y) && gr.interior.some((p) => p.x === x && p.y === y) && !planned.some((o) => x >= o.tx && x < o.tx + 2 && y >= o.ty && y < o.ty + 2);
+    return gr.cells.find((t) => [0, 1].every((dy) => [0, 1].every((dx) => ok(t.x + dx, t.y + dy))));
+  }, g);
+let t = await free();
+await tap(t.x, t.y);
+await entry('build:harvester').hover();
+await wait(80);
+await shot('03-build-menu');
+const box = await page.locator('#tap-menu').boundingBox();
+check('build menu fits on screen', box.x >= 0 && box.y >= 46 && box.x + box.width <= 1440 && box.y + box.height <= 900);
+await entry('build:harvester').click();
+await wait(150);
+t = await free();
+await tap(t.x, t.y);
+await entry('build:harvester').click();
+await wait(150);
+check('a second job queues behind the first', (await state()).unit.orders === 2);
+await finishJobs();
+const spot0 = (await state()).unit;
+check('both harvesters stand', (await mine('harvester')).filter((b) => !b.constructing).length === 2);
+
+// unaffordable entries explain themselves instead of doing nothing
+t = await free();
+await tap(t.x, t.y);
+await entry('build:bolt').click();
+check('unaffordable building says how much is missing', /还差 \d+/.test(await page.textContent('#msgs')));
+await page.mouse.click(1425, 480); // the forest beside the room: closes the menu only
+await wait(120);
+check('tapping away closes the menu without walking off', !(await menuOpen()) && !(await state()).unit.orders);
+
+// seal every gap with one tap
+await ev(() => window.__debug.addAmber(600));
+await centre(g.cx, g.cy);
+await tap(g.gaps[0].x, g.gaps[0].y);
+await shot('04-gap-menu');
+await entry('tap:seal').click();
+await finishJobs();
+const occ = await ev((c) => {
+  const w = window.__debug.world();
+  const gr = w.groves.find((o) => o.cx === c.cx && o.cy === c.cy);
+  return { closed: gr.gaps.filter((q) => w.grid.occ[w.grid.idx(q.x, q.y)]).length, all: gr.gaps.length };
+}, g);
+check('one tap seals the whole clearing with a gate', occ.closed === occ.all && (await mine('gate')).length >= 1, `${occ.closed}/${occ.all}`);
+
+// tower, upgrade, upgrade all
+await centre(g.cx, g.cy);
+t = await free();
+await tap(t.x, t.y);
+await entry('build:bolt').click();
+await finishJobs();
+check('bolt tower built from the menu', (await mine('bolt')).length === 1);
+const spot1 = (await state()).unit;
+check('the warden built it all without leaving the aisle', Math.hypot(spot1.x - spot0.x, spot1.y - spot0.y) < 4);
+await page.keyboard.press('Escape');
+await ev(() => window.__debug.addAmber(900));
+await centre(g.cx, g.cy);
+const h = (await mine('harvester'))[0];
+await tapBuilding(h.id);
+await shot('05-upgrade-menu');
+await entry('upgrade').click();
+await wait(150);
+const up = await ev((id) => !!window.__debug.world().buildings.get(id).upgrading, h.id);
+check('tapping a building upgrades it', up && (await menuOpen()));
+await page.keyboard.press('Escape');
+const wall = (await mine('wall')).at(-1);
+await centre(wall.tx, wall.ty);
+await tapBuilding(wall.id);
+await entry('tap:upgradeAll').click();
+await wait(150);
+const ups = await ev(() => [...window.__debug.world().buildings.values()].filter((b) => b.owner === 0 && b.btype === 'wall' && b.upgrading).length);
+check('upgrade-all upgrades every wall', ups === (await mine('wall')).length, `${ups}`);
+await page.keyboard.press('Escape');
+
+// drag pans and never counts as a tap
+await centre(48, 50); // away from the map edge, where the camera would clamp
+const c0 = (await state()).camera;
+await page.mouse.move(700, 450);
+await page.mouse.down();
+await page.mouse.move(560, 380, { steps: 5 });
+await page.mouse.up();
+await wait(100);
+const c1 = (await state()).camera;
+check('dragging moves the map and opens nothing', Math.abs((c1.x - c0.x) * c0.zoom - 140) < 6 && Math.abs((c1.y - c0.y) * c0.zoom - 70) < 6 && !(await menuOpen()), `${(c1.x - c0.x).toFixed(0)},${(c1.y - c0.y).toFixed(0)}`);
+await page.click('#quickbar [data-tap="find"]');
+await wait(200);
+const c2 = await state();
+check('"back to warden" recentres the camera', Math.hypot(c2.camera.x + 720 / c2.camera.zoom - c2.unit.x, c2.camera.y + 450 / c2.camera.zoom - c2.unit.y) < 40);
+await shot('06-home');
+
+// barracks + army buttons
+await ev(() => {
+  const w = window.__debug.world();
+  w.players[0].labLevel = 3;
+  window.__debug.addAmber(5000);
+});
+await centre(g.cx, g.cy);
+let barracks = null;
+for (const q of g.gaps.length ? await ev((c) => window.__debug.world().groves.find((o) => o.cx === c.cx && o.cy === c.cy).cells, g) : []) {
+  const can = await ev(([x, y]) => { const w = window.__debug.world(); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) if (!w.grid.buildable(x + i, y + j)) return false; return true; }, [q.x, q.y]);
+  if (!can) continue;
+  await tap(q.x, q.y);
+  if (!(await entry('build:barracks').count()) || (await entry('build:barracks').getAttribute('class'))) continue;
+  await entry('build:barracks').click();
+  await finishJobs();
+  barracks = (await mine('barracks'))[0];
+  break;
+}
+if (barracks) {
+  await tapBuilding(barracks.id);
+  await entry('train:ranger').click();
+  await wait(100);
+  await shot('07-barracks');
+  await page.keyboard.press('Escape');
+  await ff(25);
+  await wait(100);
+  await page.click('#quickbar [data-tap="armyAttack"]');
+  await wait(150);
+  const o = await ev(() => [...window.__debug.world().units.values()].filter((u) => u.owner === 0 && u.utype === 'ranger').map((u) => u.orders[0]?.type));
+  check('train from the menu, then one-tap army attack', o.length === 1 && /attack/.test(o[0] ?? ''), JSON.stringify(o));
+} else check('barracks fits at home', false);
+
+// switching schemes mid-game
+await page.click('#btn-menu');
+await page.click('#gm-controls');
+await page.click('#gm-resume');
+await wait(100);
+check('classic controls bring the command card back', await page.isVisible('#card'));
+await page.click('#btn-menu');
+await page.click('#gm-controls');
+await page.click('#gm-resume');
+
+// hunter on simple controls: left tap walks, card stays
+await page.goto(URL, { waitUntil: 'networkidle' });
+await page.click('#btn-hunt');
+await ff(40);
+await wait(300);
+const hx = await ev(() => { const w = window.__debug.world(); const u = w.units.get(w.players[4].unitId); window.__debug.centerOn(u.x, u.y); const p = window.__debug.worldToScreen(u.x + 60, u.y + 60); return p; });
+await page.mouse.click(hx.x, hx.y);
+await wait(150);
+check('hunter walks on left tap and keeps the skill card', (await ev(() => { const w = window.__debug.world(); return w.units.get(w.players[4].unitId).orders[0]?.type; })) === 'move' && (await page.isVisible('#card')));
+await shot('08-hunter');
+
+check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
+await browser.close();
+process.exit(results.every(Boolean) ? 0 : 1);

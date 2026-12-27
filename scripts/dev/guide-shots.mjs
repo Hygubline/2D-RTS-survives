@@ -6,7 +6,7 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const shot = (n) => page.screenshot({ path: `playtest-shots/guide-${n}.png` });
 const ev = (f, a) => page.evaluate(f, a);
-await page.goto('http://localhost:5199/?seed=1', { waitUntil: 'networkidle' });
+await page.goto('http://localhost:5199/?controls=classic&seed=1', { waitUntil: 'networkidle' });
 await page.click('#btn-start');
 await page.waitForTimeout(400);
 await page.keyboard.press('Space');

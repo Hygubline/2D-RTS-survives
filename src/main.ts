@@ -4,6 +4,7 @@ import { ALTAR, PHASES } from './config/lategame';
 
 const fmtClock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 import { addHunterXp } from './sim/world';
+import { INK_ART } from './render/inkStyle';
 import { Lobby } from './ui/lobby';
 
 declare global {
@@ -14,12 +15,38 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
+if (INK_ART) document.body.classList.add('ink');
 const seed = Number(params.get('seed')) || ((Math.random() * 1e9) | 0);
 const game = new Game(seed);
 window.__game = game;
 window.__debug = game.debugApi();
 
-const HELP = `
+const HELP_SIMPLE = `
+<div class="help-grid">
+  <div><h3>怎么玩</h3>
+    <p><b>挑房间安家</b>：点标着“点此安家”的房间。格子多的能盖得多，门少的更好守</p>
+    <p><b>点房里的空格</b>：选一个就盖，一格一座，人不用跑</p>
+    <p><b>点自己的建筑</b>：升级、修理、拆除、招兵</p>
+    <p><b>点闪烁的门口</b>：一键封门</p>
+    <p><b>点屋外</b>：可以派守夜人出门；<b>点噬林魔</b>：攻击它</p>
+    <p><b>拖动</b>看地图，<kbd>滚轮</kbd> 缩放，<kbd>空格</kbd> 回到守夜人</p>
+  </div>
+  <div><h3>记住这几件事</h3>
+    <p>琥珀自动进账，琥珀泉等级越高进得越快。</p>
+    <p>建筑上冒出箭头，就是现在升得起。</p>
+    <p>墙和门拖住噬林魔，塔在后面打它。两样都要跟着升级。</p>
+    <p>点了很多格子也没关系，守夜人会排队一个个盖。</p>
+    <p>家被攻破就赶紧走，换一间空房重新来。</p>
+  </div>
+  <div><h3>怎么赢</h3>
+    <p>守到黎明（${MATCH.surviveSeconds / 60} 分钟）。</p>
+    <p>或者 ${fmtClock(PHASES.altarUnlockAt)} 后建破晓祭坛，守住 ${ALTAR.charge} 秒。</p>
+    <p>或者招募军团，把两头噬林魔各击倒 ${MATCH.hunterLives} 次。</p>
+    <p>${fmtClock(PHASES.bloodMoonAt)} 血月升起后，双方都不再复活。</p>
+  </div>
+</div>`;
+
+const HELP_CLASSIC = `
 <div class="help-grid">
   <div><h3>基本操作</h3>
     <p><kbd>左键</kbd> 选择 / 拖拽框选　<kbd>双击</kbd> 选择屏幕内同类建筑</p>
@@ -39,16 +66,29 @@ const HELP = `
   <div><h3>求生法则</h3>
     <p>琥珀泉等级越高收入呈指数增长，但每次升级都要承担被打断的风险。</p>
     <p>壁垒的本质是买时间；壁垒后的塔在噬林魔破墙时持续输出。</p>
-    <p>噬林魔打建筑、杀守夜人都会变强。基地被破就撤退，去空地重建。</p>
+    <p>噬林魔打建筑、杀守夜人都会变强。基地被破就撤退，去空房间重建。</p>
     <p>塔每到特定等级会<b>质变</b>（连弩、冰封、灼魂、陨火……）。后期招募军团主动出击。</p>
     <p>${fmtClock(PHASES.altarUnlockAt)} 可建破晓祭坛，守住 ${ALTAR.charge} 秒即胜；${fmtClock(PHASES.bloodMoonAt)} 血月升起，双方不再复活。坚守 ${MATCH.surviveSeconds / 60} 分钟、或把两头噬林魔各击倒 ${MATCH.hunterLives} 次亦可获胜。</p>
   </div>
 </div>`;
 
+const helpText = (): string => (game.input.controls === 'simple' ? HELP_SIMPLE : HELP_CLASSIC);
+
+/** Button that flips between tap controls and the full RTS controls. */
+const controlsLabel = (): string => `操作：${game.input.controls === 'simple' ? '简易（点按）' : '经典（RTS）'}`;
+function flipControls(btn: HTMLElement): void {
+  game.setControls(game.input.controls === 'simple' ? 'classic' : 'simple');
+  btn.textContent = controlsLabel();
+}
+const quickKeys = (): string =>
+  game.input.controls === 'simple'
+    ? '挑房间安家 · 点空格建造 · 点建筑升级 · 拖动看地图'
+    : '<kbd>空格</kbd> 定位守夜人 <kbd>右键</kbd> 移动 <kbd>Q</kbd> 琥珀泉 <kbd>W</kbd> 壁垒 <kbd>E</kbd> 林门 <kbd>R</kbd> 弩塔';
+
 const ARC = [
-  { n: '壹', name: '逃亡', time: '0 – 5 分', text: '寻一片林间空地，在噬林魔苏醒前封墙、种下琥珀泉。' },
-  { n: '贰', name: '坚守', time: '5 – 15 分', text: '经济指数成长，塔在特定等级质变；破墙就撤，换地重建。' },
-  { n: '叁', name: '反攻', time: '15 分 +', text: '兵营出兵、点亮破晓祭坛，在血月之下终结噬林魔。' },
+  { n: '壹', name: '逃亡', time: `0:00 – ${fmtClock(PHASES.midAt)}`, text: '寻一间林间空房，在噬林魔苏醒前封墙、种下琥珀泉。' },
+  { n: '贰', name: '坚守', time: `${fmtClock(PHASES.midAt)} – ${fmtClock(PHASES.lateAt)}`, text: '经济指数成长，塔在特定等级质变；破墙就撤，换地重建。' },
+  { n: '叁', name: '反攻', time: `${fmtClock(PHASES.lateAt)} 之后`, text: '兵营出兵、点亮破晓祭坛，在血月之下终结噬林魔。' },
 ];
 
 function showStart(): void {
@@ -67,8 +107,9 @@ function showStart(): void {
     <div class="actions">
       <button class="ghost" id="btn-online">联机对战</button>
       <button class="ghost" id="btn-manual">守夜手册</button>
+      <button class="ghost" id="btn-controls">${controlsLabel()}</button>
     </div>
-    <p class="quickkeys"><kbd>空格</kbd> 定位守夜人 <kbd>右键</kbd> 移动 <kbd>Q</kbd> 琥珀泉 <kbd>W</kbd> 壁垒 <kbd>E</kbd> 林门 <kbd>R</kbd> 弩塔</p>
+    <p class="quickkeys">${quickKeys()}</p>
     <p class="seed">地图种子 ${seed}</p>
   </div>`,
     'night',
@@ -84,9 +125,13 @@ function showStart(): void {
     game.hud.hideOverlay();
     game.start();
   });
+  document.getElementById('btn-controls')!.addEventListener('click', (e) => {
+    flipControls(e.currentTarget as HTMLElement);
+    document.querySelector('.quickkeys')!.innerHTML = quickKeys();
+  });
   document.getElementById('btn-online')!.addEventListener('click', () => new Lobby(game, showStart).open());
   document.getElementById('btn-manual')!.addEventListener('click', () => {
-    game.hud.showOverlay(`<div class="panel help"><h2>守夜手册</h2>${HELP}<button class="big" id="btn-back">合上手册</button></div>`, 'night');
+    game.hud.showOverlay(`<div class="panel help"><h2>守夜手册</h2>${helpText()}<button class="big" id="btn-back">合上手册</button></div>`, 'night');
     document.getElementById('btn-back')!.addEventListener('click', showStart);
   });
 }
@@ -115,6 +160,7 @@ function openGameMenu(): void {
     `<div class="panel game-menu"><h2>菜单</h2>
       <button class="big" id="gm-resume">继续</button>
       ${online ? '' : `<button class="ghost" id="gm-restart">重新开始（${hunter ? '噬林魔' : '守夜人'}）</button><button class="ghost" id="gm-swap">改玩${hunter ? '守夜人' : '噬林魔'}</button>`}
+      <button class="ghost" id="gm-controls">${controlsLabel()}</button>
       <button class="ghost" id="gm-help">守夜手册</button>
       <button class="ghost" id="gm-quit">${online ? '离开联机对局' : '返回主菜单'}</button>
     </div>`,
@@ -126,8 +172,9 @@ function openGameMenu(): void {
   });
   on('gm-restart', () => game.newMatch((Math.random() * 1e9) | 0));
   on('gm-swap', () => game.newMatch((Math.random() * 1e9) | 0, hunter ? 0 : 4));
+  on('gm-controls', () => flipControls(document.getElementById('gm-controls')!));
   on('gm-help', () => {
-    game.hud.showOverlay(`<div class="panel help"><h2>守夜手册</h2>${HELP}<button class="big" id="btn-close-help">返回菜单</button></div>`);
+    game.hud.showOverlay(`<div class="panel help"><h2>守夜手册</h2>${helpText()}<button class="big" id="btn-close-help">返回菜单</button></div>`);
     document.getElementById('btn-close-help')!.addEventListener('click', openGameMenu);
   });
   on('gm-quit', () => {
@@ -140,7 +187,7 @@ function openGameMenu(): void {
 document.getElementById('btn-pause')!.addEventListener('click', () => game.togglePause());
 document.getElementById('btn-help')!.addEventListener('click', () => {
   if (!game.isOver()) game.paused = true;
-  game.hud.showOverlay(`<div class="panel help"><h2>守夜手册</h2>${HELP}<button class="big" id="btn-close-help">继续</button></div>`);
+  game.hud.showOverlay(`<div class="panel help"><h2>守夜手册</h2>${helpText()}<button class="big" id="btn-close-help">继续</button></div>`);
   document.getElementById('btn-close-help')!.addEventListener('click', () => {
     game.hud.hideOverlay();
     game.paused = false;

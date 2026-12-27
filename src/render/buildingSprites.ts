@@ -1,7 +1,8 @@
 import type { BuildingType } from '../config/balance';
 import { TILE } from '../config/balance';
 import { drawHarvesterArt } from './harvesterArt';
-import { artRng, blobPath, glow, makeCanvas, planks, poly, roundRect, shade, shadow, stoneBlock, storybook, type Ctx } from './draw';
+import { gemLight, INK_ART, inkify, keepsAmber } from './inkStyle';
+import { artRng, blobPath, glow, makeCanvas, planks, poly, roundRect, shade, shadow, SPRITE_RES, stoneBlock, storybook, type Ctx } from './draw';
 
 export const PAD = 10;
 export const TOP = 44;
@@ -18,12 +19,14 @@ export const WALL_MAT = [
 ] as const;
 
 export function buildingSprite(btype: BuildingType, level: number, color: string, mask = 0): HTMLCanvasElement {
+  if (INK_ART) color = '#ffffff'; // crests tell the owners apart, so flags stay paper-white
   const key = `${btype}:${level}:${color}:${mask}`;
   let c = cache.get(key);
   if (c) return c;
   const size = btype === 'shelter' || btype === 'barracks' || btype === 'altar' ? 3 : btype === 'wall' || btype === 'gate' ? 1 : 2;
   const S = size * TILE;
-  const [cv, ctx] = makeCanvas(S + PAD * 2, S + TOP + PAD);
+  const [cv, ctx] = makeCanvas((S + PAD * 2) * SPRITE_RES, (S + TOP + PAD) * SPRITE_RES);
+  ctx.scale(SPRITE_RES, SPRITE_RES);
   ctx.translate(PAD, TOP);
   const r = artRng(key.length * 977 + level * 31 + mask * 7 + btype.charCodeAt(0) * 13);
   switch (btype) {
@@ -62,7 +65,7 @@ export function buildingSprite(btype: BuildingType, level: number, color: string
       drawLab(ctx, S, level, color, r);
       break;
   }
-  const fin = storybook(cv, 1.8);
+  const fin = INK_ART ? inkify(storybook(cv, 1.8 * SPRITE_RES), keepsAmber(btype, level), gemLight(btype, level)) : storybook(cv, 1.8 * SPRITE_RES);
   cache.set(key, fin);
   return fin;
 }

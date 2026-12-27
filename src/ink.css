@@ -1,0 +1,182 @@
+/* The ink look: white paper, black ink, amber as the only accent. `?art=story` drops body.ink. */
+body.ink {
+  --paper: #f9f5ea;
+  --paper-2: #f1ebdc;
+  --paper-3: #e0d8c5;
+  --paper-edge: #a79f90;
+  --ink: #1d1916;
+  --ink-2: #4d4741;
+  --ink-3: #857d73;
+  --leaf: #1d1916;
+  --leaf-2: #b9b1a3;
+  --rose: #1d1916;
+  --rose-2: #d8d0c0;
+  --sky: #4d4741;
+  --sky-2: #d8d0c0;
+  --plum: #1d1916;
+  --plum-2: #b9b1a3;
+  --dusk: #1d1916;
+  --dusk-2: #302a26;
+  --print: 3px 4px 0 rgba(29, 25, 22, 0.35);
+  --print-s: 2px 2px 0 rgba(29, 25, 22, 0.3);
+}
+/* icons turn to line art, except amber itself */
+body.ink :is(.medal, .cmd, .hitem, .tm-grid button, .dawn i) svg {
+  filter: grayscale(1) contrast(1.3);
+}
+body.ink :is(#ico-amber, .tm-cost) svg {
+  filter: none !important;
+}
+body.ink :is(.threat, .msg, .hitem) {
+  background-color: #f9f5ea;
+}
+body.ink :is(.obj-wake, #minimap-frame::before, #minimap-frame::after) {
+  color: #1d1916;
+  background: none;
+}
+body.ink #ico-income svg {
+  filter: grayscale(1) brightness(0.45) contrast(1.4);
+}
+body.ink .phase[data-phase] {
+  color: #1d1916;
+  background: #f7c75e;
+}
+body.ink .obj li {
+  text-decoration-color: #857d73;
+}
+
+/* ---- states that used to be told by red, green or blue ----
+   bad = white on ink, good / active = amber, neutral = paper */
+body.ink {
+  background: #1d1916;
+}
+body.ink .medal.bad,
+body.ink :is(.hitem.t1, .hitem.t2) {
+  background: var(--paper-3);
+}
+body.ink :is(.hitem.t3, .hitem.t4) {
+  background: var(--honey-2);
+  box-shadow: 0 0 0 2px var(--honey-2);
+}
+body.ink .dawn small {
+  color: #d8d0c0;
+}
+body.ink .dawn-bar {
+  background: #120f0d;
+}
+body.ink .dawn-bar div,
+body.ink .dawn.moon .dawn-bar div {
+  background: linear-gradient(90deg, #b8690f, #ffb02e 70%, #ffe3a0);
+}
+body.ink .dawn.moon {
+  background: radial-gradient(circle at 80% 30%, #1d1916 0 5px, #ffb02e 5.5px 7px, transparent 8px), linear-gradient(180deg, #1d1916, #120f0d);
+}
+body.ink .dawn.moon b {
+  color: #ffc658;
+}
+body.ink #minimap-frame::after {
+  background: rgba(216, 208, 192, 0.85);
+}
+body.ink #portrait {
+  background: radial-gradient(circle at 50% 40%, #fffdf6, #d8d0c0);
+}
+body.ink .hpbar div.hi {
+  background: linear-gradient(180deg, #6f675c, #302a26 55%, #1d1916);
+}
+body.ink .hpbar div.lo {
+  background: repeating-linear-gradient(135deg, #ff8420 0 5px, #1d1916 5px 8px);
+}
+body.ink .st i,
+body.ink .st[title] i {
+  color: var(--ink);
+  background: var(--paper-2);
+}
+body.ink :is(.st[title='魂火'], .st[title='收入']) i {
+  background: var(--honey-2);
+}
+body.ink .status.up {
+  color: var(--ink);
+  background: #fff0c8;
+}
+body.ink :is(.status.bad, .skill:not(.locked), .cmd.disabled .cost, .msg.bad, #dead-ind) {
+  color: #f9f5ea;
+  background: #1d1916;
+}
+body.ink .msg.bad :is(b, i),
+body.ink #dead-ind b {
+  color: #ffc658;
+}
+body.ink .msg.good {
+  color: var(--ink);
+  background: #fff0c8;
+}
+body.ink .tt-bad {
+  border-top-color: rgba(29, 25, 22, 0.4);
+}
+body.ink #pause-ind {
+  background: radial-gradient(ellipse at center, rgba(29, 25, 22, 0.2), rgba(29, 25, 22, 0.6));
+}
+body.ink #objectives {
+  background: repeating-linear-gradient(180deg, transparent 0 23px, rgba(29, 25, 22, 0.1) 23px 24px), #f9f5ea;
+}
+body.ink #objectives::before {
+  background: radial-gradient(circle at 35% 30%, #857d73, #1d1916);
+}
+body.ink #objectives li.done span {
+  text-decoration-color: rgba(29, 25, 22, 0.5);
+}
+body.ink #banner.bad .b-title {
+  color: #f9f5ea;
+}
+
+/* ---- title, lobby, end screens ---- */
+body.ink #overlay {
+  background: radial-gradient(ellipse at center, rgba(29, 25, 22, 0.55), rgba(29, 25, 22, 0.88));
+}
+body.ink #overlay.scenic {
+  background: #4a443e;
+}
+body.ink .arc-step:nth-of-type(2) i {
+  background: radial-gradient(circle at 35% 30%, #fffdf6, #d8d0c0);
+}
+body.ink .arc-step:nth-of-type(3) i {
+  color: #ffc658;
+  background: #1d1916;
+}
+body.ink :is(.seat.survivor.mine, .seat.hunter.mine) {
+  background: #fff0c8;
+  box-shadow: 0 0 0 3px var(--honey-2), var(--print-s);
+}
+body.ink .role.hunter {
+  color: #f9f5ea;
+  background: linear-gradient(180deg, #302a26, #1d1916);
+  box-shadow: 0 5px 0 #6f675c;
+}
+body.ink .role.hunter :is(b, span) {
+  color: #f9f5ea;
+}
+body.ink .role.hunter small {
+  color: #c9c1b2;
+}
+body.ink .role.hunter i {
+  border-color: #f9f5ea;
+  background:
+    radial-gradient(circle at 36% 46%, #ffc658 0 9%, transparent 10%),
+    radial-gradient(circle at 64% 46%, #ffc658 0 9%, transparent 10%),
+    #120f0d;
+}
+body.ink :is(.end-screen.lose .kicker, .end-cols section.foe) {
+  background: #e0d8c5;
+}
+body.ink .end-screen.lose h1 {
+  color: #f9f5ea;
+}
+/* the dawn scene is bright paper: light text on it needs to turn to ink */
+body.ink .end-screen.win :is(.sub, .seed) {
+  color: var(--ink);
+  text-shadow: none;
+}
+
+body.ink .game-menu h2 {
+  color: var(--honey-2);
+}

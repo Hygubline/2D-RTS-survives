@@ -9,10 +9,13 @@ import { buildCost, buildingCenter, canPlace, checkBuild, createWorld, hunterUni
 import { BUILDINGS, investedValue } from './config/balance';
 import { nearestPassable } from './sim/pathfinding';
 import { tileCenter } from './sim/grid';
-import { Camera } from './render/camera';
+import { Camera, roomZoom, SIMPLE_ZOOM } from './render/camera';
+import { settleSigns } from './render/tapHints';
+import { homeOf } from './sim/home';
 import { Renderer, type ViewState } from './render/renderer';
 import { Hud } from './ui/hud';
-import { Input, type GameHost } from './ui/input';
+import type { CardButton } from './ui/commands';
+import { Input, type ControlScheme, type GameHost } from './ui/input';
 import { Minimap } from './ui/minimap';
 import { Sfx, soundFor, type Placement } from './audio/sfx';
 import type { NetClient } from './net/client';
@@ -36,7 +39,7 @@ const HUD_BOTTOM = 184;
 export class Game implements GameHost {
   world: World;
   cam = new Camera();
-  view: ViewState = { selection: new Set(), hoverId: 0, placement: null, placementLine: null, lastAlert: null, box: null, markers: [], pings: [], localPlayer: 0, persp: new Perspective() };
+  view: ViewState = { selection: new Set(), hoverId: 0, placement: null, placementLine: null, lastAlert: null, box: null, markers: [], pings: [], localPlayer: 0, simple: false, tapTile: null, persp: new Perspective() };
   canvas: HTMLCanvasElement;
   renderer: Renderer;
   hud = new Hud();
@@ -67,6 +70,7 @@ export class Game implements GameHost {
     this.world = createWorld({ seed, humanControlled: true });
     this.renderer = new Renderer(this.canvas, this.world);
     this.input = new Input(this);
+    this.hud.simple = this.input.controls === 'simple';
     this.hud.onAction = (a) => this.input.runAction(a);
     this.minimap = new Minimap(document.getElementById('minimap') as HTMLCanvasElement, () => this.world, this.cam, (x, y, shift) => this.input.moveTo(x, y, shift));
     window.addEventListener('resize', () => this.resize());
@@ -103,14 +107,29 @@ export class Game implements GameHost {
   private intro(): void {
     if (this.world.players[this.view.localPlayer].faction === 'hunter') {
       this.toast('你是噬林魔。50 秒后在巢穴苏醒——同伴灰鬃由 AI 操控，与你一起狩猎。', 'good');
-      this.toast('右键地面移动，右键建筑或守夜人攻击；Q W E 释放技能，A S D F Z 用魂火购买装备。', 'info');
+      this.toast(`${this.view.simple ? '点' : '右键'}地面移动，${this.view.simple ? '点' : '右键'}建筑或守夜人攻击；Q W E 释放技能，A S D F Z 用魂火购买装备。`, 'info');
       return;
     }
-    this.toast('寻找被树环包围的林间空地，在噬林魔苏醒前建好庇护所 (Z) 与琥珀泉 (Q)。', 'info');
-    this.toast('用壁垒 (W) 与林门 (E) 封住空地缺口——林门只放行守夜人。', 'info');
+    if (this.view.simple) {
+      this.toast('点一间标着“点此安家”的林间房间，或让左上角的“帮我选”替你挑一处。', 'info');
+      this.toast('拖动画面看地图，点地面走路，点自己的建筑升级。', 'info');
+      return;
+    }
+    this.toast('寻找被树墙围住的林间房间，在噬林魔苏醒前建好庇护所 (Z) 与琥珀泉 (Q)。', 'info');
+    this.toast('用壁垒 (W) 与林门 (E) 封住房间门口——林门只放行守夜人。', 'info');
+  }
+
+  showTip(c: CardButton | null, el: HTMLElement | null): void {
+    this.hud.menuTip(c, el);
+  }
+
+  setControls(c: ControlScheme): void {
+    this.input.setControls(c);
+    this.hud.simple = c === 'simple';
   }
 
   private focusWarden(): void {
+    this.input.simple.close();
     const p = this.world.players[this.view.localPlayer];
     const u = this.world.units.get(p.unitId);
     if (p.faction === 'hunter' && (!u || !u.alive)) {
@@ -121,11 +140,20 @@ export class Game implements GameHost {
       return;
     }
     if (u) {
-      this.cam.zoom = 1;
+      this.cam.zoom = this.view.simple ? SIMPLE_ZOOM : 1;
       this.cam.centerOn(u.x, u.y + 60);
       this.view.selection.clear();
-      this.view.selection.add(u.id);
+      if (!this.view.simple) this.view.selection.add(u.id);
     }
+  }
+
+  /** Simple controls: zoom so the whole room (and its hedge) fills the screen. */
+  private frameHome(): void {
+    const g = homeOf(this.world, this.view.localPlayer)?.grove;
+    if (!g) return;
+    // near the map edge the wide view is clamped off-centre, so glide back to the warden as well
+    this.input.resumeFollow();
+    this.cam.zoomToward(this.cam.viewW / 2, this.cam.viewH / 2, roomZoom(g, this.cam.viewW, this.cam.viewH) / this.cam.targetZoom);
   }
 
   resize(): void {
@@ -165,7 +193,7 @@ export class Game implements GameHost {
     this.focusWarden();
     const me = this.world.players[m.seat];
     this.start();
-    this.toast(me.faction === 'hunter' ? '你是噬林魔。50 秒后在巢穴苏醒：右键移动/攻击，Q W E 释放技能，A S D F Z 购买装备。' : '你是守夜人。和队友一起在噬林魔苏醒前筑好营地！', 'good');
+    this.toast(me.faction === 'hunter' ? '你是噬林魔。50 秒后在巢穴苏醒：点地面移动、点目标攻击，Q W E 释放技能，A S D F Z 购买装备。' : '你是守夜人。和队友一起在噬林魔苏醒前筑好营地！', 'good');
   }
 
   /** Close the online session (if any). */
@@ -280,10 +308,11 @@ export class Game implements GameHost {
         if (e.player === me) this.view.lastAlert = { x: e.x, y: e.y, t: w.time };
         if (e.player === me && w.time - this.lastAlert > 8) {
           this.lastAlert = w.time;
-          this.toast('你的基地正遭受攻击！（Backspace 跳转）', 'bad');
+          this.toast(this.view.simple ? '你的家正遭受攻击！' : '你的基地正遭受攻击！（Backspace 跳转）', 'bad');
         }
       }
-      if (e.e === 'built' && e.owner === me && e.btype === 'shelter') this.toast('闪烁的金色虚线格是空地缺口——用壁垒 (W) / 林门 (E) 封住它们，可按住左键拖拽成线。', 'good');
+      if (e.e === 'built' && e.owner === me && e.btype === 'shelter' && this.view.simple) this.frameHome();
+      if (e.e === 'built' && e.owner === me && e.btype === 'shelter') this.toast(this.view.simple ? '安家了！点房里的空格就能盖东西，点闪烁的门口可以一键封门。' : '闪烁的金色虚线格是空地缺口——用壁垒 (W) / 林门 (E) 封住它们，可按住左键拖拽成线。', 'good');
       if (e.e === 'gameover') this.gameOver(e.winner, e.reason);
     }
     w.events.length = 0;
@@ -477,7 +506,7 @@ export class Game implements GameHost {
       if (w.winner) return -1;
       const mine = [...w.buildings.values()].filter((b) => b.owner === 0);
       // still undecided beats any decided fallback, even without a shelter (the jump revives the warden)
-      if (!mine.some((b) => b.btype === 'shelter')) return 1;
+      if (w.players[0].lives <= 0 || !mine.some((b) => b.btype === 'shelter')) return 1;
       return mine.reduce((v, b) => v + investedValue(b.btype, b.level), 0) + w.players[0].lives * 500;
     };
     let chosen: World | null = null;
@@ -578,6 +607,7 @@ export class Game implements GameHost {
         for (const id of ids) this.view.selection.add(id);
       },
       world: () => this.world,
+      settleSigns: () => settleSigns(this.world, this.view.localPlayer, this.cam).map((s) => ({ x: s.x, y: s.y, cx: s.grove.cx, cy: s.grove.cy })),
       hudTop: HUD_TOP,
       hudBottom: HUD_BOTTOM,
     };

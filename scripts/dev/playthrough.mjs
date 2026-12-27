@@ -11,7 +11,7 @@ const tileScreen = (x, y) => page.evaluate(([x, y]) => window.__debug.tileToScre
 const wait = (ms) => page.waitForTimeout(ms);
 const msgs = () => page.$$eval('#msgs .msg', (els) => els.map((e) => e.textContent));
 
-await page.goto('http://localhost:5199/?seed=2024', { waitUntil: 'networkidle' });
+await page.goto('http://localhost:5199/?controls=classic&seed=2024', { waitUntil: 'networkidle' });
 await page.click('#btn-start');
 await page.evaluate(() => window.__debug.setSpeed(3));
 

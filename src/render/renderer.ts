@@ -2,12 +2,18 @@ import { BUILDINGS, MATCH, TILE, type BuildingType } from '../config/balance';
 import { T_TREE } from '../sim/grid';
 import type { Building, Unit, World } from '../sim/types';
 import type { Perspective } from './perspective';
+import { drawInkEyes, drawInkHunter } from './inkHunter';
+import { drawHearth, INK_ART, inkCel, inkLayer, LampLight, tint, tone } from './inkStyle';
+import { drawFreeRooms, drawRoomCells, drawSettleSigns, drawTapTile, drawUpgradeArrows } from './tapHints';
 import { buildingCenter, canPlace, unitStats } from '../sim/world';
 import { buildingSprite, drawScaffold, drawTurretHead, PAD, TOP } from './buildingSprites';
+import { drawInkProjectile } from './inkProjectile';
+import { drawPlayerMark } from './playerMark';
 import { drawProjectileArt } from './projectileArt';
 import { drawHarvesterLive } from './harvesterArt';
+import { homeOf } from '../sim/home';
 import type { Camera } from './camera';
-import { glow, makeCanvas, type Ctx } from './draw';
+import { glow, makeCanvas, SPRITE_RES, type Ctx } from './draw';
 import { Fx } from './fx';
 import { CHUNK, TerrainCache, TREE_H, TREE_W, treeOffset, treeSprite, treeVariant } from './terrain';
 import { drawGuard, drawHunter, drawRanger, drawSurvivor } from './unitSprites';
@@ -30,6 +36,10 @@ export interface ViewState {
   markers: Marker[];
   pings: Marker[];
   localPlayer: number;
+  /** simple controls are on: draw tap hints and upgrade arrows */
+  simple: boolean;
+  /** tile whose tap menu is open */
+  tapTile: { x: number; y: number; size: number } | null;
   /** what the local player may see (fog, enemy visibility) */
   persp: Perspective;
 }
@@ -43,6 +53,7 @@ export class Renderer {
   private fogImg: ImageData;
   private fogStamp = -1;
   private dpr = 1;
+  private lamps = new LampLight();
   time = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, private world: World) {
@@ -84,9 +95,9 @@ export class Renderer {
     for (let i = 0; i < vision.length; i++) {
       const v = vision[i];
       // dusk-blue storybook fog: unexplored is a deep twilight wash, explored a light one
-      d[i * 4] = 38;
-      d[i * 4 + 1] = 42;
-      d[i * 4 + 2] = 82;
+      d[i * 4] = INK_ART ? 29 : 38;
+      d[i * 4 + 1] = INK_ART ? 25 : 42;
+      d[i * 4 + 2] = INK_ART ? 22 : 82;
       d[i * 4 + 3] = v === 2 ? 0 : v === 1 ? 110 : 225;
     }
     this.fogCtx.putImageData(this.fogImg, 0, 0);
@@ -97,7 +108,7 @@ export class Renderer {
     const ctx = this.ctx;
     const w = this.world;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#262a52';
+    ctx.fillStyle = INK_ART ? '#1d1916' : '#262a52';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     const s = this.dpr * cam.zoom;
     const sh = this.fx.shake;
@@ -114,11 +125,13 @@ export class Renderer {
     const nChunks = Math.ceil(w.grid.w / CHUNK);
     for (let cy = Math.max(0, Math.floor(vy0 / chunkPx)); cy <= Math.min(nChunks - 1, Math.floor(vy1 / chunkPx)); cy++)
       for (let cx = Math.max(0, Math.floor(vx0 / chunkPx)); cx <= Math.min(nChunks - 1, Math.floor(vx1 / chunkPx)); cx++)
-        ctx.drawImage(this.terrain.get(cx, cy), cx * chunkPx, cy * chunkPx);
+        ctx.drawImage(this.terrain.get(cx, cy), cx * chunkPx, cy * chunkPx, chunkPx + 0.6, chunkPx + 0.6); // tiny overlap hides seams at fractional zoom
 
     this.drawLair(ctx);
     this.drawGroundMarks(ctx, view, alpha);
     this.drawGapHints(ctx, view, vx0, vy0, vx1, vy1);
+    drawRoomCells(ctx, w, view, vx0, vy0, vx1, vy1);
+    if (view.simple) drawTapTile(ctx, view, this.time);
 
     // y-sorted world objects
     type Item = { y: number; draw: () => void };
@@ -138,9 +151,10 @@ export class Renderer {
           y: by,
           draw: () => {
             const spr = treeSprite(treeVariant(tx, ty));
+            const k = this.hedgeScale(tx, ty);
             const behind = units.some((u) => u.y < by - 4 && u.y > by - 70 && Math.abs(u.x - bx) < 26 && (u.owner === view.localPlayer || view.selection.has(u.id)));
             if (behind) ctx.globalAlpha = 0.5;
-            ctx.drawImage(spr, bx - TREE_W / 2, by - (TREE_H - 14));
+            ctx.drawImage(spr, bx - (TREE_W / 2) * k, by - (TREE_H - 14) * k, TREE_W * k, TREE_H * k);
             ctx.globalAlpha = 1;
           },
         });
@@ -162,6 +176,16 @@ export class Renderer {
     items.sort((a, b) => a.y - b.y);
     for (const it of items) it.draw();
 
+    // the night goes under shots and sparks, so fire always stays bright
+    if (INK_ART) this.lamps.draw(ctx, w, view.persp, cam, this.dpr, this.time);
+    if (INK_ART)
+      for (const u of units) {
+        if (u.utype !== 'hunter' || !view.persp.seesUnit(w, u)) continue;
+        ctx.save();
+        ctx.translate(u.px + (u.x - u.px) * alpha, u.py + (u.y - u.py) * alpha);
+        drawInkEyes(ctx, u, w.players[u.owner].hunter!, this.time, this.isGrey(u));
+        ctx.restore();
+      }
     this.drawProjectiles(ctx, alpha);
     this.fx.draw(ctx);
 
@@ -177,16 +201,21 @@ export class Renderer {
       ctx.drawImage(this.fogCanvas, fx0, fy0, fx1 - fx0, fy1 - fy0, fx0 * TILE, fy0 * TILE, (fx1 - fx0) * TILE, (fy1 - fy0) * TILE);
 
     this.drawBars(ctx, view, alpha);
+    if (view.simple) {
+      drawFreeRooms(ctx, w, view, cam, this.time);
+      drawUpgradeArrows(ctx, w, view, this.time);
+    }
     this.drawPlacement(ctx, view);
     this.drawPings(ctx, view);
 
     // screen-space atmosphere
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawAtmosphere(ctx, cam);
+    if (view.simple) drawSettleSigns(ctx, w, view, cam);
     if (view.box) {
       const b = view.box;
-      ctx.fillStyle = 'rgba(120,230,140,0.08)';
-      ctx.strokeStyle = 'rgba(140,255,160,0.9)';
+      ctx.fillStyle = tone('rgba(120,230,140,0.08)', 'rgba(255,176,46,0.12)');
+      ctx.strokeStyle = tone('rgba(140,255,160,0.9)', '#ffb02e');
       ctx.lineWidth = 1;
       const x = Math.min(b.x0, b.x1);
       const y = Math.min(b.y0, b.y1);
@@ -202,17 +231,23 @@ export class Renderer {
     // night deepens then dawn warms in the final two minutes
     const dawn = Math.max(0, (t - 0.86) / 0.14);
     const night = Math.min(1, t * 2.2) * (1 - dawn);
-    ctx.fillStyle = `rgba(60,70,140,${0.1 * night})`;
+    ctx.fillStyle = tone(`rgba(60,70,140,${0.1 * night})`, `rgba(29,25,22,${0.12 * night})`);
     ctx.fillRect(0, 0, W, H);
     if (this.world.bloodMoon) {
       const p = 0.16 + Math.sin(this.time * 1.2) * 0.03;
-      ctx.fillStyle = `rgba(120,10,20,${p})`;
+      ctx.fillStyle = tone(`rgba(120,10,20,${p})`, `rgba(29,25,22,${p + 0.06})`);
       ctx.fillRect(0, 0, W, H);
-      glow(ctx, W - 120, 110, 70, '#ff3a2a', 0.5);
-      ctx.fillStyle = '#d8382a';
+      glow(ctx, W - 120, 110, 70, tone('#ff3a2a', '#ff8a1f'), 0.5);
+      ctx.fillStyle = tone('#d8382a', '#1d1916');
       ctx.beginPath();
       ctx.arc(W - 120, 110, 26, 0, Math.PI * 2);
       ctx.fill();
+      if (INK_ART) {
+        // the ink moon is an eclipse: a black disc with a burning rim
+        ctx.strokeStyle = '#ffb02e';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
     }
     if (dawn > 0) {
       ctx.fillStyle = `rgba(255,170,90,${0.12 * dawn})`;
@@ -231,7 +266,7 @@ export class Renderer {
     const [c, vctx] = makeCanvas(w, h);
     const g = vctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.max(w, h) * 0.75);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, 'rgba(70,45,25,0.38)');
+    g.addColorStop(1, tone('rgba(70,45,25,0.38)', 'rgba(29,25,22,0.42)'));
     vctx.fillStyle = g;
     vctx.fillRect(0, 0, w, h);
     this.vignette = { w: W, h: H, c };
@@ -243,8 +278,8 @@ export class Renderer {
     const x = w.lair.x * TILE + 16;
     const y = w.lair.y * TILE + 16;
     const pulse = 0.5 + Math.sin(this.time * 1.5) * 0.15;
-    glow(ctx, x, y, 140, '#5a1030', 0.35 * pulse + 0.15);
-    ctx.strokeStyle = 'rgba(160,40,80,0.45)';
+    glow(ctx, x, y, 140, tone('#5a1030', '#1d1916'), 0.35 * pulse + 0.15);
+    ctx.strokeStyle = tint('rgba(160,40,80,0.45)');
     ctx.lineWidth = 2;
     for (let i = 0; i < 3; i++) {
       ctx.beginPath();
@@ -258,7 +293,7 @@ export class Renderer {
       const a = (i / 9) * Math.PI * 2 + 0.3;
       const bx = x + Math.cos(a) * 120;
       const by = y + Math.sin(a) * 70;
-      ctx.fillStyle = '#d8cbb0';
+      ctx.fillStyle = tint('#d8cbb0');
       ctx.strokeStyle = 'rgba(20,12,8,0.9)';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
@@ -278,11 +313,10 @@ export class Renderer {
   private drawGapHints(ctx: Ctx, view: ViewState, vx0: number, vy0: number, vx1: number, vy1: number): void {
     const w = this.world;
     const placingWall = view.placement && (view.placement.btype === 'wall' || view.placement.btype === 'gate');
-    const shelters = [...w.buildings.values()].filter((b) => b.owner === view.localPlayer && b.btype === 'shelter');
+    const home = homeOf(w, view.localPlayer)?.grove;
     const pulse = 0.55 + Math.sin(this.time * 4) * 0.25;
     for (const g of w.groves) {
-      const mine = shelters.some((s) => Math.hypot(s.tx + 1.5 - (g.cx + 0.5), s.ty + 1.5 - (g.cy + 0.5)) <= g.r + 1);
-      if (!placingWall && !mine) continue;
+      if (!placingWall && g !== home) continue;
       const cx = (g.cx + 0.5) * TILE;
       const cy = (g.cy + 0.5) * TILE;
       const R = (g.r + 3) * TILE;
@@ -310,20 +344,22 @@ export class Renderer {
 
   private drawGroundMarks(ctx: Ctx, view: ViewState, alpha: number): void {
     const w = this.world;
-    for (const id of view.selection) {
+    // on simple controls the own warden is never "selected", but its ring and job queue still show
+    const ids = view.simple ? new Set([...view.selection, w.players[view.localPlayer].unitId]) : view.selection;
+    for (const id of ids) {
       const u = w.units.get(id);
       if (u && u.alive) {
         const x = u.px + (u.x - u.px) * alpha;
         const y = u.py + (u.y - u.py) * alpha;
         const own = u.owner === view.localPlayer;
-        ctx.strokeStyle = own ? 'rgba(120,255,140,0.95)' : u.utype === 'hunter' ? 'rgba(255,80,80,0.95)' : 'rgba(255,220,120,0.9)';
+        ctx.strokeStyle = own ? tone('rgba(120,255,140,0.95)', '#ffb02e') : u.utype === 'hunter' ? tint('rgba(255,80,80,0.95)') : 'rgba(255,220,120,0.9)';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.ellipse(x, y, u.radius + 5, (u.radius + 5) * 0.5, 0, 0, Math.PI * 2);
         ctx.stroke();
         // queued waypoints
         if (own && u.orders.length) {
-          ctx.strokeStyle = 'rgba(140,255,160,0.5)';
+          ctx.strokeStyle = tone('rgba(140,255,160,0.5)', 'rgba(255,176,46,0.7)');
           ctx.setLineDash([4, 6]);
           ctx.beginPath();
           ctx.moveTo(x, y);
@@ -336,8 +372,8 @@ export class Renderer {
           for (const o of u.orders) {
             if (o.type !== 'build' || o.siteId) continue;
             const def = BUILDINGS[o.btype];
-            ctx.fillStyle = 'rgba(140,255,160,0.18)';
-            ctx.strokeStyle = 'rgba(140,255,160,0.6)';
+            ctx.fillStyle = tone('rgba(140,255,160,0.18)', 'rgba(255,176,46,0.2)');
+            ctx.strokeStyle = tone('rgba(140,255,160,0.6)', 'rgba(255,176,46,0.8)');
             ctx.fillRect(o.tx * TILE, o.ty * TILE, def.size * TILE, def.size * TILE);
             ctx.strokeRect(o.tx * TILE + 0.5, o.ty * TILE + 0.5, def.size * TILE - 1, def.size * TILE - 1);
           }
@@ -348,7 +384,7 @@ export class Renderer {
         const x = b.tx * TILE;
         const y = b.ty * TILE;
         const S = b.size * TILE;
-        ctx.strokeStyle = b.owner === view.localPlayer ? 'rgba(120,255,140,0.95)' : 'rgba(255,220,120,0.9)';
+        ctx.strokeStyle = b.owner === view.localPlayer ? tone('rgba(120,255,140,0.95)', '#ffb02e') : 'rgba(255,220,120,0.9)';
         ctx.lineWidth = 2;
         const k = 8;
         ctx.beginPath();
@@ -367,7 +403,7 @@ export class Renderer {
         const c = buildingCenter(b);
         const range = lv.range ?? lv.healRadius;
         if (range) {
-          ctx.strokeStyle = lv.heal ? 'rgba(120,255,160,0.35)' : 'rgba(255,230,150,0.35)';
+          ctx.strokeStyle = lv.heal ? tone('rgba(120,255,160,0.35)', 'rgba(29,25,22,0.5)') : tone('rgba(255,230,150,0.35)', 'rgba(255,176,46,0.7)');
           ctx.setLineDash([8, 8]);
           ctx.beginPath();
           ctx.arc(c.x, c.y, range * TILE, 0, Math.PI * 2);
@@ -379,7 +415,7 @@ export class Renderer {
     for (const m of view.markers) {
       const k = 1 - m.t / 0.6;
       if (k <= 0) continue;
-      ctx.strokeStyle = m.color;
+      ctx.strokeStyle = tone(m.color, m.color === '#ff6a6a' ? '#1d1916' : '#ffb02e');
       ctx.globalAlpha = k;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -392,6 +428,18 @@ export class Renderer {
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
+  }
+
+/** Trees right below a room or a door are kept low, so they never hide a cell or a gate. */
+  private hedgeScale(tx: number, ty: number): number {
+    for (const g of this.world.groves) {
+      const door = g.gaps.find((t) => Math.abs(t.x - tx) <= 1 && ty > t.y && ty <= t.y + 2);
+      if (door) return ty === door.y + 1 ? 0.5 : 0.72;
+      if (tx < g.x0 - 1 || tx > g.x1 + 1) continue;
+      if (ty === g.y1 + 1) return 0.5;
+      if (ty === g.y1 + 2) return 0.72;
+    }
+    return 1;
   }
 
   private wallMask(b: Building): number {
@@ -423,21 +471,22 @@ export class Renderer {
     const S = b.size * TILE;
     const flash = this.world.time - b.lastDamaged < 0.12;
     if (b.constructing) {
-      const h = spr.height;
+      const sw = spr.width / SPRITE_RES;
+      const h = spr.height / SPRITE_RES;
       const shown = h * (0.25 + 0.75 * b.progress);
       ctx.globalAlpha = 0.85;
-      ctx.drawImage(spr, 0, h - shown, spr.width, shown, x, y + h - shown, spr.width, shown);
+      ctx.drawImage(spr, 0, (h - shown) * SPRITE_RES, spr.width, shown * SPRITE_RES, x, y + h - shown, sw, shown);
       ctx.globalAlpha = 1;
       ctx.save();
       ctx.translate(b.tx * TILE, b.ty * TILE);
       drawScaffold(ctx, S, S, b.progress);
       ctx.restore();
     } else {
-      ctx.drawImage(spr, x, y);
+      ctx.drawImage(spr, x, y, spr.width / SPRITE_RES, spr.height / SPRITE_RES);
       if (flash) {
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 0.35;
-        ctx.drawImage(spr, x, y);
+        ctx.drawImage(spr, x, y, spr.width / SPRITE_RES, spr.height / SPRITE_RES);
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
       }
@@ -459,14 +508,17 @@ export class Renderer {
       const deckY = b.ty * TILE + S - 8 - H - 5;
       ctx.save();
       ctx.translate(c.x, deckY);
-      drawTurretHead(ctx, b.btype, b.level, b.aim, b.fireAnim / 0.2, t);
+      const kind = b.btype;
+      const head = (c2: Ctx): void => drawTurretHead(c2, kind, b.level, b.aim, b.fireAnim / 0.2, t);
+      if (INK_ART) inkCel(ctx, b.id, t, b.fireAnim > 0, head);
+      else head(ctx);
       if (b.btype === 'bolt' && b.level >= 4) {
         // 猎魔印记: a slowly turning rune ring hovering over the crossbow
         ctx.save();
         ctx.translate(0, -14);
         ctx.scale(1, 0.4);
         ctx.rotate(t * 0.8 + b.id);
-        ctx.strokeStyle = 'rgba(216,176,255,0.85)';
+        ctx.strokeStyle = tone('rgba(216,176,255,0.85)', 'rgba(255,176,46,0.9)');
         ctx.lineWidth = 2;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
@@ -479,7 +531,7 @@ export class Renderer {
     } else if (b.btype === 'harvester') {
       drawHarvesterLive(ctx, c.x, c.y, b.level, t, b.id);
     } else if (b.btype === 'frost') {
-      glow(ctx, c.x, c.y - 26, 26 + b.level * 6, '#bff2ff', 0.2 + b.level * 0.06 + Math.sin(t * 2 + b.id) * 0.08);
+      glow(ctx, c.x, c.y - 26, 26 + b.level * 6, tone('#bff2ff', '#f7f1e3'), 0.2 + b.level * 0.06 + Math.sin(t * 2 + b.id) * 0.08);
       // drifting snowflakes; more with each tier
       for (let i = 0; i < b.level * 4; i++) {
         const k = (t * 0.35 + i / (b.level * 4) + b.id * 0.17) % 1;
@@ -492,7 +544,7 @@ export class Renderer {
       ctx.globalAlpha = 1;
       if (b.level >= 2) {
         // 碎冰领域: a visible frost field around the tower
-        ctx.strokeStyle = `rgba(190,240,255,${0.25 + Math.sin(t * 2) * 0.08})`;
+        ctx.strokeStyle = tone(`rgba(190,240,255,${0.25 + Math.sin(t * 2) * 0.08})`, 'rgba(29,25,22,0.55)');
         ctx.lineWidth = 2;
         ctx.setLineDash([3, 7]);
         ctx.beginPath();
@@ -515,19 +567,20 @@ export class Renderer {
       ctx.arc(c.x, c.y + 4, 40, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ch);
       ctx.stroke();
     } else if (b.btype === 'barracks' && b.train && b.train.queue.length) {
-      this.bar(ctx, c.x, b.ty * TILE + S + 4, 60, b.train.t, '#9fffb0', 3);
+      this.bar(ctx, c.x, b.ty * TILE + S + 4, 60, b.train.t, tone('#9fffb0', '#ffb02e'), 3);
       ctx.font = '700 11px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#d8ffd8';
+      ctx.fillStyle = tone('#d8ffd8', '#1d1916');
       ctx.fillText(`训练中 ×${b.train.queue.length}`, c.x, b.ty * TILE + S + 18);
     } else if (b.btype === 'repair') {
       for (let i = 0; i < 3; i++) {
         const k = (t * 0.5 + i / 3 + b.id * 0.1) % 1;
         ctx.globalAlpha = 1 - k;
-        glow(ctx, c.x + Math.sin(i * 2 + t * 2) * 10, c.y - k * 30, 5, '#8dffb0', 0.9);
+        glow(ctx, c.x + Math.sin(i * 2 + t * 2) * 10, c.y - k * 30, 5, tone('#8dffb0', '#fffaf0'), 0.9);
       }
       ctx.globalAlpha = 1;
     } else if (b.btype === 'shelter') {
+      if (INK_ART) drawHearth(ctx, c.x, c.y, t);
       // chimney smoke
       for (let i = 0; i < 3; i++) {
         const k = (t * 0.25 + i / 3) % 1;
@@ -546,7 +599,7 @@ export class Renderer {
       ctx.lineWidth = 3;
       ctx.strokeStyle = 'rgba(10,6,6,0.9)';
       ctx.strokeText('沉默', c.x, b.ty * TILE - 30);
-      ctx.fillStyle = '#ff8a8a';
+      ctx.fillStyle = tint('#ff8a8a');
       ctx.fillText('沉默', c.x, b.ty * TILE - 30);
     }
   }
@@ -564,8 +617,8 @@ export class Renderer {
     if (s.rootT > 0) {
       // ice block encasing the frozen target
       ctx.globalAlpha = 0.55;
-      ctx.fillStyle = '#bff2ff';
-      ctx.strokeStyle = '#ffffff';
+      ctx.fillStyle = tint('#bff2ff');
+      ctx.strokeStyle = tone('#ffffff', '#1d1916');
       ctx.lineWidth = 1.5;
       const r = u.radius + 6;
       ctx.beginPath();
@@ -585,7 +638,7 @@ export class Renderer {
         const fx = (i - 2) * (u.radius / 2.2);
         const fh = 10 + Math.sin(t * 14 + i * 1.7) * 5;
         glow(ctx, fx, top * 0.5, 10, '#ff6a1a', 0.5);
-        ctx.fillStyle = i % 2 ? '#ffb040' : '#ff6a1a';
+        ctx.fillStyle = i % 2 ? '#ffb040' : tint('#ff6a1a');
         ctx.beginPath();
         ctx.moveTo(fx - 4, top * 0.3);
         ctx.quadraticCurveTo(fx - 2, top * 0.3 - fh, fx, top * 0.3 - fh - 4);
@@ -594,15 +647,15 @@ export class Renderer {
       }
     }
     if (s.markT > 0 && s.markStacks > 0) {
-      glow(ctx, 0, top - 14, 14, '#b070ff', 0.6);
-      ctx.strokeStyle = '#e0c0ff';
+      glow(ctx, 0, top - 14, 14, tone('#b070ff', '#ff8a1f'), 0.6);
+      ctx.strokeStyle = tone('#e0c0ff', '#1d1916');
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.arc(0, top - 14, 7, t * 3, t * 3 + Math.PI * 1.6);
       ctx.stroke();
       ctx.font = '800 11px "Alegreya Sans SC", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = tone('#ffffff', '#1d1916');
       ctx.fillText(String(s.markStacks), 0, top - 10);
     }
     if (s.stunT > 0) {
@@ -615,14 +668,24 @@ export class Renderer {
     }
   }
 
+  /** The second hunter of the pack: told apart by its grey mane and paler eyes. */
+  private isGrey(u: Unit): boolean {
+    return this.world.hunterPlayerIds.indexOf(u.owner) === 1;
+  }
+
   private drawUnit(ctx: Ctx, u: Unit, x: number, y: number, view: ViewState): void {
     ctx.save();
     ctx.translate(x, y);
     const color = this.world.players[u.owner].color;
-    if (u.utype === 'hunter') drawHunter(ctx, u, this.world.players[u.owner].hunter!, this.time, color);
-    else if (u.utype === 'guard') drawGuard(ctx, u, color, this.time);
-    else if (u.utype === 'ranger') drawRanger(ctx, u, color, this.time);
-    else drawSurvivor(ctx, u, color, this.time);
+    const paint = (c: Ctx): void => {
+      if (u.utype === 'hunter') drawHunter(c, u, this.world.players[u.owner].hunter!, this.time, color);
+      else if (u.utype === 'guard') drawGuard(c, u, color, this.time);
+      else if (u.utype === 'ranger') drawRanger(c, u, color, this.time);
+      else drawSurvivor(c, u, color, this.time);
+    };
+    if (!INK_ART) paint(ctx);
+    else if (u.utype === 'hunter') drawInkHunter(ctx, u, this.world.players[u.owner].hunter!, this.time, this.isGrey(u));
+    else inkLayer(ctx, paint);
     const hitAge = this.time - (this.hitAt.get(u.id) ?? -9);
     if (hitAge < 0.09) {
       // white hit flash
@@ -649,7 +712,7 @@ export class Renderer {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(a);
-      drawProjectileArt(ctx, p, this.time, (color, size, life) =>
+      (INK_ART ? drawInkProjectile : drawProjectileArt)(ctx, p, this.time, (color, size, life) =>
         this.fx.add({ kind: 'ember', x: p.x, y: p.y, z: 0, vx: (Math.random() - 0.5) * 40, vy: (Math.random() - 0.5) * 40, vz: 10, life, size, color }),
       );
       ctx.restore();
@@ -675,7 +738,7 @@ export class Renderer {
       const st = unitStats(w, u);
       const frac = u.hp / st.maxHp;
       if (u.utype === 'hunter') {
-        this.bar(ctx, x, y - 58, 46, frac, frac > 0.5 ? '#d83a3a' : '#ff6a3a', 5);
+        this.bar(ctx, x, y - 58, 46, frac, tone(frac > 0.5 ? '#d83a3a' : '#ff6a3a', '#ffb02e'), 5);
         ctx.font = '700 11px "Alegreya Sans SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.lineWidth = 3;
@@ -683,15 +746,20 @@ export class Renderer {
         const hs = w.players[u.owner].hunter!;
         const lvl = `${w.players[u.owner].name}${hs.evolved ? '·巨兽' : ''} Lv${hs.level}`;
         ctx.strokeText(lvl, x, y - 62);
-        ctx.fillStyle = '#ffb0b0';
+        ctx.fillStyle = tone('#ffb0b0', '#f7f1e3');
         ctx.fillText(lvl, x, y - 62);
       } else if (frac < 1 || view.selection.has(u.id)) {
-        this.bar(ctx, x, y - 30, 22, frac, frac > 0.5 ? '#5fd35f' : frac > 0.25 ? '#e0c03a' : '#e04a3a', 3);
+        this.bar(ctx, x, y - 30, 22, frac, frac > 0.5 ? tone('#5fd35f', '#f7f1e3') : frac > 0.25 ? tone('#e0c03a', '#ffb02e') : tone('#e04a3a', '#ff7a1f'), 3);
       }
       if (u.utype === 'survivor' && u.owner !== view.localPlayer && view.persp.seesUnit(w, u)) {
         ctx.font = '600 10px "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = 'rgba(230,230,210,0.75)';
+        if (INK_ART) {
+          ctx.strokeStyle = 'rgba(247,241,227,0.85)';
+          ctx.lineWidth = 3;
+          ctx.strokeText(w.players[u.owner].name, x, y - 34);
+        }
+        ctx.fillStyle = tone('rgba(230,230,210,0.75)', '#1d1916');
         ctx.fillText(w.players[u.owner].name, x, y - 34);
       }
     }
@@ -700,10 +768,11 @@ export class Renderer {
       const c = buildingCenter(b);
       const top = b.ty * TILE - (b.size === 1 ? 20 : 30);
       const sel = view.selection.has(b.id);
+      if (INK_ART && b.btype === 'shelter' && !b.constructing) drawPlayerMark(ctx, c.x, b.ty * TILE - 44, 12, b.owner, b.owner === view.localPlayer);
       if (b.constructing) this.bar(ctx, c.x, top, b.size * 22, b.progress, '#e8c050', 3);
       else if (b.btype === 'altar') this.bar(ctx, c.x, top - 6, 90, b.charge, '#fff0a0', 5);
-      else if (b.upgrading) this.bar(ctx, c.x, top, b.size * 22, b.upgrading.progress, '#7ad0ff', 3);
-      if (b.hp < b.maxHp * 0.999 || sel) this.bar(ctx, c.x, top + 5, b.size * 22, b.hp / b.maxHp, b.hp / b.maxHp > 0.5 ? '#5fd35f' : '#e07a3a', 3);
+      else if (b.upgrading) this.bar(ctx, c.x, top, b.size * 22, b.upgrading.progress, tone('#7ad0ff', '#ffb02e'), 3);
+      if (b.hp < b.maxHp * 0.999 || sel) this.bar(ctx, c.x, top + 5, b.size * 22, b.hp / b.maxHp, b.hp / b.maxHp > 0.5 ? tone('#5fd35f', '#f7f1e3') : tone('#e07a3a', '#ff7a1f'), 3);
     }
   }
 
@@ -723,14 +792,14 @@ export class Renderer {
     const ok = canPlace(w, pl.btype, pl.tx, pl.ty);
     const spr = buildingSprite(pl.btype, 0, w.players[view.localPlayer].color, 0);
     ctx.globalAlpha = 0.6;
-    ctx.drawImage(spr, pl.tx * TILE - PAD, pl.ty * TILE - TOP);
+    ctx.drawImage(spr, pl.tx * TILE - PAD, pl.ty * TILE - TOP, spr.width / SPRITE_RES, spr.height / SPRITE_RES);
     ctx.globalAlpha = 1;
     for (let y = pl.ty; y < pl.ty + def.size; y++)
       for (let x = pl.tx; x < pl.tx + def.size; x++) {
         const good = w.grid.buildable(x, y);
-        ctx.fillStyle = good && ok ? 'rgba(90,255,120,0.28)' : 'rgba(255,60,60,0.38)';
+        ctx.fillStyle = good && ok ? tone('rgba(90,255,120,0.28)', 'rgba(255,176,46,0.35)') : tone('rgba(255,60,60,0.38)', 'rgba(29,25,22,0.5)');
         ctx.fillRect(x * TILE + 1, y * TILE + 1, TILE - 2, TILE - 2);
-        ctx.strokeStyle = good && ok ? 'rgba(140,255,160,0.8)' : 'rgba(255,90,90,0.9)';
+        ctx.strokeStyle = good && ok ? tone('rgba(140,255,160,0.8)', '#ffb02e') : tint('rgba(255,90,90,0.9)');
         ctx.lineWidth = 1;
         ctx.strokeRect(x * TILE + 1.5, y * TILE + 1.5, TILE - 3, TILE - 3);
       }
@@ -748,7 +817,7 @@ export class Renderer {
   private drawPings(ctx: Ctx, view: ViewState): void {
     for (const p of view.pings) {
       const k = (p.t % 1) / 1;
-      ctx.strokeStyle = p.color;
+      ctx.strokeStyle = tint(p.color);
       ctx.globalAlpha = Math.max(0, 1 - k) * Math.max(0, 1 - p.t / 4);
       ctx.lineWidth = 3;
       ctx.beginPath();

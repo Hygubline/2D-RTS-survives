@@ -30,6 +30,8 @@ import {
   survivorPlayers,
   unitStats,
 } from '../world';
+import { CELL } from '../../config/rooms';
+import { freeBlocks, freeCells, homeOf, roomCapacity, shelterSpot } from '../home';
 
 interface WardenMemory {
   think: number;
@@ -59,7 +61,8 @@ function interiorSet(world: World, g: Grove): Set<number> {
 }
 
 function inGrove(g: Grove, x: number, y: number, pad = 0.6): boolean {
-  return Math.hypot(x / TILE - (g.cx + 0.5), y / TILE - (g.cy + 0.5)) <= g.r + pad;
+  // pixels against the floor rectangle
+  return x >= (g.x0 - pad) * TILE && x <= (g.x1 + 1 + pad) * TILE && y >= (g.y0 - pad) * TILE && y <= (g.y1 + 1 + pad) * TILE;
 }
 
 function gateTile(world: World, g: Grove): Point | null {
@@ -135,23 +138,21 @@ function spotReachable(world: World, x: number, y: number, size: number): boolea
   return false;
 }
 
-function findSpot(world: World, g: Grove, btype: BuildingType, m: WardenMemory, score: (cx: number, cy: number) => number, margin = 2): Point | null {
+/** Best free cell (or block of four for big buildings) of the room; score gets the footprint's centre in tiles. */
+function findSpot(world: World, g: Grove, btype: BuildingType, m: WardenMemory, score: (cx: number, cy: number) => number): Point | null {
   const size = BUILDINGS[btype].size;
-  const inside = interiorSet(world, g);
-  const cands: { p: Point; s: number }[] = [];
-  for (const p of g.interior) {
-    let ok = true;
-    for (let y = p.y; y < p.y + size && ok; y++)
-      for (let x = p.x; x < p.x + size && ok; x++) {
-        if (!inside.has(world.grid.idx(x, y))) ok = false;
-        else if (minGapDist(g, x, y) < margin) ok = false;
-      }
-    if (!ok) continue;
-    if (m.failed.has(`${btype}:${p.x},${p.y}`)) continue;
-    if (!canPlace(world, btype, p.x, p.y) || !spotReachable(world, p.x, p.y, size)) continue;
-    cands.push({ p, s: score(p.x + size / 2, p.y + size / 2) });
+  const spots = size > CELL ? freeBlocks(world, g).map((b) => b.anchor) : freeCells(world, g);
+  let best: Point | null = null;
+  let bs = -Infinity;
+  for (const p of spots) {
+    if (m.failed.has(`${btype}:${p.x},${p.y}`) || !canPlace(world, btype, p.x, p.y)) continue;
+    const s = score(p.x + size / 2, p.y + size / 2);
+    if (s > bs) {
+      bs = s;
+      best = p;
+    }
   }
-  return bestConnected(world, cands, size);
+  return best;
 }
 
 /** Highest-scoring candidate whose footprint does not cut the warden off (checks the top few). */
@@ -239,6 +240,8 @@ function hunterProjection(world: World): ReturnType<typeof unitStats> {
 }
 
 function claimGrove(world: World, p: Player, u: Unit, m: WardenMemory): Grove | null {
+  // people get a moment to pick a room before the AI wardens take the nearest ones
+  if (world.time < AI.humanFirstPick && world.players.some((o) => o.faction === 'survivor' && !o.isAI && !homeOf(world, o.id))) return null;
   let best: Grove | null = null;
   let bs = 1e9;
   const hunters = hunterUnits(world);
@@ -249,7 +252,7 @@ function claimGrove(world: World, p: Player, u: Unit, m: WardenMemory): Grove | 
     if (foreign) continue;
     if (hunters.some((h) => inGrove(g, h.x, h.y, 3))) continue;
     const d = Math.hypot(tileCenter(g.cx) - u.x, tileCenter(g.cy) - u.y) / TILE;
-    const s = d + g.gaps.length * 2.5 - g.interior.length * 0.05;
+    const s = d + g.gaps.length * 2.5 - g.interior.length * 0.05; // walking, doors to hold, space
     if (s < bs) {
       bs = s;
       best = g;
@@ -318,7 +321,7 @@ function labAction(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, 
   }
   if (checkBuild(world, p, 'lab') === '琥珀不足') return 'wait';
   const spot =
-    findSpot(world, g, 'lab', m, (x, y) => -Math.hypot(x - g.cx, y - g.cy)) ?? findSpot(world, g, 'lab', m, (x, y) => -Math.hypot(x - g.cx, y - g.cy), 1);
+    findSpot(world, g, 'lab', m, (x, y) => -Math.hypot(x - g.cx, y - g.cy));
   if (!spot) return 'none';
   orderBuild(world, p, u, m, 'lab', spot);
   return 'done';
@@ -384,7 +387,7 @@ function defense(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, st
         const crowd = cover.filter((c) => Math.hypot(c.x / TILE - x, c.y / TILE - y) < 3).length;
         return -Math.abs(dg - 3) * 2 - crowd * 1.5;
       };
-      const spot = findSpot(world, g, newType, m, towerScore) ?? findSpot(world, g, newType, m, towerScore, 1);
+      const spot = findSpot(world, g, newType, m, towerScore);
       if (spot) {
         orderBuild(world, p, u, m, newType, spot);
         return { r: 'done', urgent };
@@ -446,7 +449,8 @@ function economy(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove): R
   let action: (() => Result) | null = null;
   let needLab = 0;
   const def = BUILDINGS.harvester;
-  const cap = Math.min(def.maxCount ?? 6, (STRATEGIES[p.strategy] ?? STRATEGIES.balanced).maxHarvesters);
+  // a small room must keep cells for towers and the lab
+  const cap = Math.min(def.maxCount ?? 6, (STRATEGIES[p.strategy] ?? STRATEGIES.balanced).maxHarvesters, Math.floor(roomCapacity(g) * AI.harvesterCellShare));
   if (harvesters.length < cap) {
     const roi = def.levels[0].income! / def.levels[0].cost;
     const spot = findSpot(world, g, 'harvester', m, (x, y) => minGapDist(g, Math.floor(x), Math.floor(y)) * 2 - Math.hypot(x - g.cx, y - g.cy) * 0.5);
@@ -534,7 +538,12 @@ function thinkWarden(world: World, p: Player, u: Unit, m: WardenMemory): void {
       return;
     }
     if (checkBuild(world, p, 'shelter')) return;
-    const spot = findSpot(world, g, 'shelter', m, (x, y) => -Math.hypot(x - g!.cx - 0.5, y - g!.cy - 0.5));
+    const spot = shelterSpot(world, g);
+    if (spot && m.failed.has(`shelter:${spot.x},${spot.y}`)) {
+      g.claimedBy = -1;
+      m.groveId = -1;
+      return;
+    }
     if (spot) orderBuild(world, p, u, m, 'shelter', spot);
     else {
       g.claimedBy = -1;
@@ -661,7 +670,6 @@ function lateBuild(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, 
     if (p.amber >= ALTAR.cost * reserve) {
       const spot =
         findSpot(world, g, 'altar', m, (x, y) => -Math.hypot(x - g.cx, y - g.cy)) ??
-        findSpot(world, g, 'altar', m, (x, y) => -Math.hypot(x - g.cx, y - g.cy), 1) ??
         findSpotOutside(world, g, 'altar', m);
       if (spot) {
         orderBuild(world, p, u, m, 'altar', spot);
@@ -676,7 +684,6 @@ function lateBuild(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, 
     if (p.amber < BUILDINGS.barracks.levels[0].cost) return strat.route === 'legion';
     const spot =
       findSpot(world, g, 'barracks', m, (x, y) => -Math.abs(minGapDist(g, Math.floor(x), Math.floor(y)) - 4)) ??
-      findSpot(world, g, 'barracks', m, (x, y) => -Math.hypot(x - g.cx, y - g.cy), 1) ??
       findSpotOutside(world, g, 'barracks', m);
     if (spot) {
       orderBuild(world, p, u, m, 'barracks', spot);

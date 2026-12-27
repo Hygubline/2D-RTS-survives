@@ -1,7 +1,9 @@
 import { TILE } from '../config/balance';
 import { Grid, T_DIRT, T_MEADOW, T_ROCK, T_TREE, T_WATER } from '../sim/grid';
 import { hash2 } from '../sim/rng';
-import { artRng, blobPath, makeCanvas, shade, shadow, storybook, STORY_INK, type Ctx } from './draw';
+import { artRng, blobPath, GROUND_RES, makeCanvas, shade, shadow, SPRITE_RES, storybook, STORY_INK, type Ctx } from './draw';
+import { INK_ART } from './inkStyle';
+import { inkChunk, inkTree } from './inkTerrain';
 
 export const CHUNK = 16; // tiles per chunk side
 
@@ -40,8 +42,10 @@ export class TerrainCache {
   }
 
   private render(cx: number, cy: number): HTMLCanvasElement {
+    if (INK_ART) return inkChunk(this.grid, cx * CHUNK, cy * CHUNK, CHUNK);
     const size = CHUNK * TILE;
-    const [c, ctx] = makeCanvas(size, size);
+    const [c, ctx] = makeCanvas(size * GROUND_RES, size * GROUND_RES);
+    ctx.scale(GROUND_RES, GROUND_RES);
     const g = this.grid;
     const ox = cx * CHUNK;
     const oy = cy * CHUNK;
@@ -298,7 +302,13 @@ export const TREE_H = 88;
 export function treeSprite(variant: number): HTMLCanvasElement {
   let c = treeCache.get(variant);
   if (c) return c;
-  const [cv, ctx] = makeCanvas(TREE_W, TREE_H);
+  if (INK_ART) {
+    c = inkTree(variant, TREE_W, TREE_H);
+    treeCache.set(variant, c);
+    return c;
+  }
+  const [cv, ctx] = makeCanvas(TREE_W * SPRITE_RES, TREE_H * SPRITE_RES);
+  ctx.scale(SPRITE_RES, SPRITE_RES);
   c = cv;
   const r = artRng(variant * 1013 + 77);
   const bx = TREE_W / 2;
@@ -417,7 +427,7 @@ export function treeSprite(variant: number): HTMLCanvasElement {
       }
     }
   }
-  c = storybook(c, 1.6);
+  c = storybook(c, 1.6 * SPRITE_RES);
   treeCache.set(variant, c);
   return c;
 }

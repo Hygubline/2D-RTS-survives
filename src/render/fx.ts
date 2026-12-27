@@ -1,5 +1,6 @@
 import type { GameEvent } from '../sim/types';
 import { glow, type Ctx } from './draw';
+import { INK, INK_ART, inkOf, isWarm, PAPER, tint, tone } from './inkStyle';
 
 type Kind = 'spark' | 'smoke' | 'chip' | 'blood' | 'ring' | 'text' | 'slash' | 'mote' | 'ember' | 'wisp' | 'pillar' | 'coin' | 'shock' | 'claw';
 
@@ -17,6 +18,14 @@ interface Particle {
   color: string;
   text?: string;
   angle?: number;
+}
+
+/** Line effects must read on bare paper, so there only fire keeps its colour; dots may be paper-white. */
+const DOTS = new Set<Kind>(['spark', 'mote', 'chip', 'coin']);
+function fxColor(kind: Kind, color: string): string {
+  if (!INK_ART || isWarm(color) || kind === 'smoke') return tint(color);
+  if (kind === 'text') return PAPER;
+  return DOTS.has(kind) ? inkOf(color) : INK;
 }
 
 let seed = 1;
@@ -37,7 +46,7 @@ export class Fx {
   add(p: Partial<Particle> & { kind: Kind; x: number; y: number }): void {
     if (this.list.length > 1600) this.list.shift();
     const life = p.life ?? 0.6;
-    this.list.push({ z: 0, vx: 0, vy: 0, vz: 0, size: 3, color: '#fff', ...p, life, max: life } as Particle);
+    this.list.push({ z: 0, vx: 0, vy: 0, vz: 0, size: 3, ...p, color: fxColor(p.kind, p.color ?? '#ffffff'), life, max: life } as Particle);
   }
 
   burst(kind: Kind, x: number, y: number, n: number, color: string, speed: number, life: number, size: number, up = 60): void {
@@ -280,7 +289,12 @@ export class Fx {
         case 'spark':
         case 'mote':
           ctx.globalAlpha = k;
-          glow(ctx, x, y, p.size * 3, p.color, 0.8);
+          if (!INK_ART || isWarm(p.color)) glow(ctx, x, y, p.size * 3, p.color, 0.8);
+          else {
+            // paper dots get an ink rim, or they vanish on the ground
+            ctx.fillStyle = INK;
+            ctx.fillRect(x - p.size / 2 - 0.8, y - p.size / 2 - 0.8, p.size + 1.6, p.size + 1.6);
+          }
           ctx.fillStyle = p.color;
           ctx.fillRect(x - p.size / 2, y - p.size / 2, p.size, p.size);
           break;
@@ -339,7 +353,7 @@ export class Fx {
           const g = ctx.createLinearGradient(x, y - 220, x, y);
           g.addColorStop(0, 'rgba(255,255,255,0)');
           g.addColorStop(0.7, p.color);
-          g.addColorStop(1, 'rgba(255,255,255,0.9)');
+          g.addColorStop(1, tone('rgba(255,255,255,0.9)', '#ffc658'));
           ctx.fillStyle = g;
           const w = p.size * (0.4 + (1 - k) * 0.6);
           ctx.fillRect(x - w / 2, y - 220, w, 220);
@@ -369,7 +383,7 @@ export class Fx {
           ctx.beginPath();
           ctx.arc(x, y, p.size, a - 1.1 + (1 - k) * 0.8, a + 0.6 + (1 - k) * 0.8);
           ctx.stroke();
-          ctx.strokeStyle = 'rgba(255,90,90,0.6)';
+          ctx.strokeStyle = tint('rgba(255,90,90,0.6)');
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.arc(x, y, p.size - 5, a - 0.9, a + 0.5);
@@ -381,7 +395,7 @@ export class Fx {
           ctx.font = `700 ${p.size}px ${TEXT_FONT}`;
           ctx.textAlign = 'center';
           ctx.lineWidth = 3;
-          ctx.strokeStyle = 'rgba(15,10,5,0.9)';
+          ctx.strokeStyle = tint('rgba(15,10,5,0.9)');
           ctx.strokeText(p.text ?? '', x, y);
           ctx.fillStyle = p.color;
           ctx.fillText(p.text ?? '', x, y);

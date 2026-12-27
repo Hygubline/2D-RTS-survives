@@ -9,6 +9,8 @@
     <link href="https://fonts.googleapis.com/css2?family=ZCOOL+KuaiLe&family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/hud.css" />
+    <link rel="stylesheet" href="/src/tap.css" />
+    <link rel="stylesheet" href="/src/ink.css" />
     <link rel="stylesheet" href="/src/screens.css" />
   </head>
   <body>
@@ -69,6 +71,13 @@
         </div>
         <div id="card"></div>
       </footer>
+
+      <div id="tap-menu" hidden></div>
+      <div id="quickbar" hidden>
+        <button class="army" data-tap="armyAttack">全军出击</button>
+        <button class="army" data-tap="armyRecall">全军回家</button>
+        <button data-tap="find">回到守夜人</button>
+      </div>
 
       <div id="banner"></div>
       <div id="devpanel" hidden>

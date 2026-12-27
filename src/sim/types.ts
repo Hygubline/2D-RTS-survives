@@ -174,8 +174,17 @@ export interface Grove {
   id: number;
   cx: number;
   cy: number;
+  /** half of the longer side, for rough distance checks */
   r: number;
-  gaps: Point[]; // gap tiles (to be walled)
+  /** floor rectangle, inclusive tiles */
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** top-left tiles of the 2x2 building cells */
+  cells: Point[];
+  doors: number;
+  gaps: Point[]; // door tiles (to be walled)
   interior: Point[];
   claimedBy: number; // player id, -1 if free
 }

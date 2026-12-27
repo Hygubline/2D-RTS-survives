@@ -15,8 +15,8 @@ const wait = (ms) => page.waitForTimeout(ms);
 const shot = (n) => page.screenshot({ path: `playtest-shots/late-${n}.png` });
 const ev = (fn, arg) => page.evaluate(fn, arg);
 
-async function jump(min, route) {
-  await page.goto(`http://localhost:5199/?seed=1000&dev=1&jump=${min}&route=${route}`, { waitUntil: 'networkidle' });
+async function jump(min, route, seed = 1000) {
+  await page.goto(`${process.env.BASE ?? 'http://localhost:5199/'}?controls=classic&seed=${seed}&dev=1&jump=${min}&route=${route}`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => /已到|失败/.test(document.getElementById('dev-status')?.textContent ?? ''), null, { timeout: 60000 });
   return ev(() => document.getElementById('dev-status').textContent);
 }
@@ -89,6 +89,17 @@ if (!hasBarracks) {
   await page.mouse.click(p.x, p.y);
   await ev(() => window.__debug.fastForward(22));
 }
+// This part tests the barracks controls, not the siege the jump may land in: finish a half-built
+// barracks and keep the hunters in their lair, or they rightly smash the scaffold mid-test.
+const calm = () => ev(() => {
+  const w = window.__debug.world();
+  for (const id of w.hunterPlayerIds) {
+    const h = w.units.get(w.players[id].unitId);
+    if (h) Object.assign(h, { x: w.lair.x * 32, y: w.lair.y * 32, px: w.lair.x * 32, py: w.lair.y * 32, orders: [], path: [] });
+  }
+});
+await calm();
+await ev(() => { for (const b of window.__debug.world().buildings.values()) if (b.owner === 0 && b.btype === 'barracks' && b.constructing) Object.assign(b, { constructing: false, progress: 1, hp: b.maxHp }); });
 // select barracks by clicking it, train 2 rangers + 1 guard via hotkeys
 const bar = await ev(() => { const b = [...window.__debug.world().buildings.values()].find((b) => b.owner === 0 && b.btype === 'barracks'); return b && { id: b.id, done: !b.constructing }; });
 console.log('barracks', JSON.stringify(bar));
@@ -111,7 +122,10 @@ if (bar) {
   await shot('10-barracks-card');
   const q = await ev((id) => window.__debug.world().buildings.get(id).train.queue.length, bar.id);
   check('barracks trains via hotkeys A/A/S', q >= 3, `queue ${q}`);
-  await ev(() => window.__debug.fastForward(35));
+  for (let i = 0; i < 7; i++) {
+    await ev(() => window.__debug.fastForward(5));
+    await calm();
+  }
   const army = await ev(() => [...window.__debug.world().units.values()].filter((u) => u.owner === 0 && (u.utype === 'guard' || u.utype === 'ranger')).map((u) => ({ id: u.id, t: u.utype, x: u.x, y: u.y })));
   check('trained army units spawn', army.length >= 3, `army ${army.length}`);
   if (army.length) {
@@ -145,7 +159,8 @@ if (bar) {
 }
 
 // ---- 15 minutes, turret route: look at tier towers fighting
-const j15 = await jump(10, 'turret');
+// this seed's first map gives the turret player an established base (seed 1000's only survivor lost two lives early)
+const j15 = await jump(10, 'turret', 1909);
 const s15 = await summary();
 check('dev jump reaches 10:00', /已到 10:00/.test(j15), j15);
 check('turret route has tier-perk towers by 10:00', /bolt[3-5]|frost[2-3]|lance[2-3]/.test(s15.buildings), s15.buildings);

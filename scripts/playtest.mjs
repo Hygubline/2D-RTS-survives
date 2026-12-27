@@ -2,7 +2,7 @@
 // Usage: npm run dev (port 5199) then: node scripts/playtest.mjs
 import { chromium } from 'playwright';
 
-const URL = process.env.URL ?? 'http://localhost:5199/?seed=1';
+const URL = process.env.URL ?? 'http://localhost:5199/?controls=classic&seed=1';
 const results = [];
 const check = (name, ok, detail = '') => {
   results.push({ name, ok, detail });

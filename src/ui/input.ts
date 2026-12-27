@@ -6,7 +6,11 @@ import type { ArmyType, HunterSkill } from '../config/lategame';
 import { canPlace, checkBuild } from '../sim/world';
 import type { Camera } from '../render/camera';
 import type { ViewState } from '../render/renderer';
-import { cardFor, GRID_KEYS } from './commands';
+import { cardFor, GRID_KEYS, type CardButton } from './commands';
+import { SimpleControls } from './simpleControls';
+
+/** simple = tap to build and upgrade (default); classic = full RTS selection, orders and hotkeys */
+export type ControlScheme = 'simple' | 'classic';
 
 export interface GameHost {
   world: World;
@@ -18,6 +22,8 @@ export interface GameHost {
   togglePause(): void;
   toggleMute(): void;
   isOver(): boolean;
+  /** Show a command's tooltip next to its button, or hide it. */
+  showTip(c: CardButton | null, el: HTMLElement | null): void;
 }
 
 type Mode = { kind: 'normal' } | { kind: 'place'; btype: BuildingType } | { kind: 'target'; what: 'repair' | 'attack' | 'attackMove' | 'pounce' };
@@ -37,8 +43,14 @@ export class Input {
   private demolishArm = 0;
   private paint: { x: number; y: number } | null = null;
   shift = false;
+  controls: ControlScheme = loadControls();
+  readonly simple: SimpleControls;
+  /** simple controls: the current press turned into a map drag, so its release is not a tap */
+  private dragged = false;
 
   constructor(private g: GameHost) {
+    this.simple = new SimpleControls(g, this);
+    this.applyControls();
     g.cam.follow = this.followPref;
     const c = g.canvas;
     c.addEventListener('mousedown', (e) => this.onDown(e));
@@ -82,8 +94,8 @@ export class Input {
   }
 
   myUnitsSelected(): Unit[] {
-    // a hunter player has exactly one body and always commands it
-    if (this.isHunter()) {
+    // a hunter player has exactly one body and always commands it; so do simple controls
+    if (this.isHunter() || this.controls === 'simple') {
       const u = this.myWarden();
       return u ? [u] : [];
     }
@@ -92,6 +104,35 @@ export class Input {
 
   isHunter(): boolean {
     return this.world.players[this.me]?.faction === 'hunter';
+  }
+
+  setControls(c: ControlScheme): void {
+    this.controls = c;
+    save(CONTROLS_KEY, c);
+    this.setMode({ kind: 'normal' });
+    this.applyControls();
+  }
+
+  private applyControls(): void {
+    this.simple.close();
+    this.g.view.simple = this.controls === 'simple';
+    this.g.view.box = null;
+    this.g.view.selection.clear();
+    document.body.classList.toggle('simple-ui', this.g.view.simple);
+  }
+
+  /** Centre the camera on the own unit and resume following it. */
+  focusOwn(): void {
+    const u = this.myWarden();
+    if (!u) return;
+    if (this.controls === 'classic') this.setSelection([u.id], false);
+    this.g.cam.centerOn(u.x, u.y);
+    this.g.cam.follow = this.followPref;
+  }
+
+  /** Let the camera glide back to the own unit, unless the player switched following off. */
+  resumeFollow(): void {
+    this.g.cam.follow = this.followPref;
   }
 
   /** Own warden (or own hunter for a hunter player). */
@@ -154,6 +195,7 @@ export class Input {
         this.setMode({ kind: 'normal' });
         return;
       }
+      this.simple.close();
       this.contextOrder(p.x, p.y, e.shiftKey);
       return;
     }
@@ -174,6 +216,7 @@ export class Input {
       return;
     }
     this.dragStart = p;
+    this.dragged = false;
   }
 
   private onMove(e: MouseEvent): void {
@@ -185,7 +228,13 @@ export class Input {
       this.g.cam.pan(this.panning.x - p.x, this.panning.y - p.y);
       this.panning = p;
     }
-    if (this.dragStart && Math.hypot(p.x - this.dragStart.x, p.y - this.dragStart.y) > 5)
+    if (this.dragStart && this.controls === 'simple') {
+      if (this.dragged || Math.hypot(p.x - this.dragStart.x, p.y - this.dragStart.y) > TAP_SLOP) {
+        this.g.cam.pan(this.dragStart.x - p.x, this.dragStart.y - p.y);
+        this.dragStart = p;
+        this.dragged = true;
+      }
+    } else if (this.dragStart && Math.hypot(p.x - this.dragStart.x, p.y - this.dragStart.y) > 5)
       this.g.view.box = { x0: this.dragStart.x, y0: this.dragStart.y, x1: p.x, y1: p.y };
     if (this.mode.kind === 'place') {
       this.updatePlacement();
@@ -210,6 +259,10 @@ export class Input {
     const box = this.g.view.box;
     this.dragStart = null;
     this.g.view.box = null;
+    if (this.controls === 'simple') {
+      if (!this.dragged) this.simple.tap(p.x, p.y);
+      return;
+    }
     if (box) this.boxSelect(box, e.shiftKey);
     else this.clickSelect(p.x, p.y, e.shiftKey, e.ctrlKey);
   }
@@ -494,18 +547,18 @@ export class Input {
       return;
     }
     if (this.g.isOver()) return;
+    if (this.simple.open && !e.ctrlKey && !e.altKey && (e.key === 'Escape' || this.simple.key(k))) {
+      e.preventDefault();
+      if (e.key === 'Escape') this.simple.close();
+      return;
+    }
     if (e.key === 'Escape') {
       this.setMode({ kind: 'normal' });
       return;
     }
     if (e.key === ' ' || e.key === 'F1') {
       e.preventDefault();
-      const u = this.myWarden();
-      if (u) {
-        this.setSelection([u.id], false);
-        this.g.cam.centerOn(u.x, u.y);
-        this.g.cam.follow = this.followPref;
-      }
+      this.focusOwn();
       return;
     }
     if (k === 'Y' && !e.ctrlKey) {
@@ -517,7 +570,7 @@ export class Input {
       this.g.togglePause();
       return;
     }
-    if (/^[0-9]$/.test(e.key)) {
+    if (/^[0-9]$/.test(e.key) && this.controls === 'classic') {
       const n = Number(e.key);
       if (e.ctrlKey) {
         e.preventDefault();
@@ -550,7 +603,7 @@ export class Input {
     if (k === 'H') {
       const sh = [...this.world.buildings.values()].find((b) => b.owner === this.me && b.btype === 'shelter');
       if (!sh) return this.g.toast('你还没有庇护所', 'warn');
-      this.setSelection([sh.id], false);
+      if (this.controls === 'classic') this.setSelection([sh.id], false);
       this.g.cam.follow = false;
       this.g.cam.centerOn((sh.tx + 1.5) * TILE, (sh.ty + 1.5) * TILE);
       return;
@@ -560,7 +613,8 @@ export class Input {
       return;
     }
     const idx = GRID_KEYS.indexOf(k);
-    if (idx >= 0 && !e.ctrlKey && !e.altKey) {
+    // simple controls have no command card for wardens; hunters keep theirs
+    if (idx >= 0 && !e.ctrlKey && !e.altKey && (this.controls === 'classic' || this.isHunter())) {
       const card = cardFor(this.world, this.me, this.selected() as (Unit | Building)[], this.mode.kind);
       const btn = card[idx];
       if (btn) {
@@ -583,7 +637,7 @@ export class Input {
     const m = this.mouse;
     const edge = 6;
     // edge panning is off while following, so resting the cursor at the border never breaks the lock
-    if (m.inside && !this.dragStart && !this.g.cam.follow) {
+    if (m.inside && !this.dragStart && !this.g.cam.follow && this.controls === 'classic') {
       if (m.x < edge) dx -= speed;
       if (m.x > this.g.cam.viewW - edge) dx += speed;
       if (m.y < edge) dy -= speed;
@@ -601,6 +655,7 @@ export class Input {
       const e = this.world.units.get(id) ?? this.world.buildings.get(id);
       if (!e || !e.alive) this.g.view.selection.delete(id);
     }
+    this.simple.update();
   }
 }
 
@@ -624,6 +679,20 @@ export function lineTiles(x0: number, y0: number, x1: number, y1: number): { x: 
 }
 
 const FOLLOW_KEY = 'ashwood.followCam';
+const CONTROLS_KEY = 'ashwood.controls';
+/** px the pointer may wander while pressed and still count as a tap */
+const TAP_SLOP = 8;
+
+/** `?controls=classic` wins for this visit; otherwise the remembered choice; otherwise simple. */
+function loadControls(): ControlScheme {
+  const asked = new URLSearchParams(location.search).get('controls');
+  if (asked === 'classic' || asked === 'simple') return asked;
+  try {
+    return localStorage.getItem(CONTROLS_KEY) === 'classic' ? 'classic' : 'simple';
+  } catch {
+    return 'simple';
+  }
+}
 
 function loadFollowPref(): boolean {
   try {
@@ -634,8 +703,12 @@ function loadFollowPref(): boolean {
 }
 
 function saveFollowPref(on: boolean): void {
+  save(FOLLOW_KEY, on ? '1' : '0');
+}
+
+function save(key: string, value: string): void {
   try {
-    localStorage.setItem(FOLLOW_KEY, on ? '1' : '0');
+    localStorage.setItem(key, value);
   } catch {
     // storage blocked (private mode): the toggle still works for this session
   }

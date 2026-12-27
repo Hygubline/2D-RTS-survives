@@ -1,0 +1,187 @@
+/* Simple controls: pop-up menu, quick bar, and a HUD without the bottom console. */
+#tap-menu {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 7;
+  padding: 9px 10px 11px;
+  border-radius: var(--wob);
+  background: var(--grain), #fffaf0;
+  border: 2.5px solid var(--ink);
+  box-shadow: var(--print);
+  color: var(--ink);
+  user-select: none;
+}
+#tap-menu[hidden],
+#quickbar[hidden],
+#quickbar button[hidden] {
+  display: none;
+}
+#tap-menu header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 3px 6px;
+}
+#tap-menu header b {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 19px;
+}
+#tap-menu header small {
+  font-family: var(--num);
+  font-size: 13px;
+  color: var(--ink-2);
+}
+#tap-menu header em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.tm-hp {
+  height: 7px;
+  margin: 0 3px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  background: var(--paper-3);
+  overflow: hidden;
+}
+.tm-hp[hidden] {
+  display: none;
+}
+.tm-hp i {
+  display: block;
+  height: 100%;
+  background: var(--leaf);
+}
+.tm-grid {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(4, 86px);
+}
+.tm-grid.n1 {
+  grid-template-columns: 170px;
+}
+.tm-grid.n2 {
+  grid-template-columns: repeat(2, 104px);
+}
+.tm-grid.n3 {
+  grid-template-columns: repeat(3, 98px);
+}
+.tm-grid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 88px;
+  padding: 6px 4px 5px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 11px 8px 12px 9px;
+  box-shadow: var(--print-s);
+  cursor: pointer;
+}
+.tm-grid button:hover {
+  background: #fff0c2;
+}
+.tm-grid button:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+.tm-grid svg {
+  width: 36px;
+  height: 36px;
+}
+.tm-grid b {
+  font-size: 12.5px;
+  line-height: 1.25;
+  text-align: center;
+}
+.tm-grid small {
+  font-size: 10.5px;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--rose);
+}
+.tm-cost {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--num);
+  font-weight: 700;
+  font-size: 14px;
+  color: #b8690f;
+}
+.tm-cost svg {
+  width: 14px;
+  height: 14px;
+}
+.tm-cost.bad {
+  color: var(--rose);
+}
+.tm-grid button.off {
+  background: var(--paper-2);
+  box-shadow: none;
+}
+.tm-grid button.off > svg,
+.tm-grid button.off > b {
+  opacity: 0.5;
+}
+
+#quickbar {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+}
+#quickbar button,
+#objectives button {
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--honey-2);
+  border: 2px solid var(--ink);
+  border-radius: 12px 9px 13px 10px;
+  box-shadow: var(--print-s);
+  cursor: pointer;
+}
+#quickbar button {
+  min-height: 44px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+#objectives button {
+  padding: 3px 9px;
+  font-size: 12px;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+#quickbar button:hover,
+#objectives button:hover {
+  background: #ffe08a;
+}
+
+/* wardens on simple controls need no console: only the minimap stays */
+.simple-ui:not(.as-hunter) #bottom {
+  right: auto;
+  width: 196px;
+  display: block;
+  background: none;
+  border: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+.simple-ui:not(.as-hunter) #bottom::before,
+.simple-ui:not(.as-hunter) #info,
+.simple-ui:not(.as-hunter) #card {
+  display: none;
+}
+.simple-ui:not(.as-hunter) #minimap-frame {
+  pointer-events: auto;
+}

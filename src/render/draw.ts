@@ -10,6 +10,11 @@ export function makeCanvas(w: number, h: number): [HTMLCanvasElement, Ctx] {
   return [c, ctx];
 }
 
+/** Cached sprites are painted at this multiple of world pixels, so they stay crisp when zoomed in. */
+export const SPRITE_RES = 2;
+/** The ground covers the whole map, so it gets by with less. */
+export const GROUND_RES = 1.5;
+
 /** Small deterministic PRNG for art (independent of sim RNG). */
 export function artRng(seed: number): () => number {
   let s = seed >>> 0 || 7;

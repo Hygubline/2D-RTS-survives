@@ -1,3 +1,6 @@
+import type { Ctx } from '../render/draw';
+import { drawInkEyes, drawInkHunter } from '../render/inkHunter';
+import { INK_ART, inkLayer, tone } from '../render/inkStyle';
 import { BUILDINGS, HUNTER, ITEM_SLOTS, ITEMS, MATCH, STRATEGIES, TILE } from '../config/balance';
 import { isArmy, type Building, type Entity, type Player, type Unit, type World } from '../sim/types';
 import { ARMY, ARMY_RULES, EVOLUTION, HUNTER_SKILLS, PHASES, perkAt, type HunterSkill } from '../config/lategame';
@@ -59,7 +62,24 @@ export class Hud {
   private tips = new Map<HTMLButtonElement, CardButton>();
   private showTip(b: HTMLButtonElement): void {
     const c = this.tips.get(b);
-    if (!c) return;
+    if (c) this.fillTip(c, b);
+  }
+
+  /** Tooltip beside a tap-menu button, clear of the menu itself; null hides it. */
+  menuTip(c: CardButton | null, el: HTMLElement | null): void {
+    if (!c || !el) {
+      this.tooltip.style.display = 'none';
+      return;
+    }
+    this.fillTip(c, el);
+    const menu = (el.closest('#tap-menu') ?? el).getBoundingClientRect();
+    const right = menu.right + 10;
+    const fits = right + this.tooltip.offsetWidth < window.innerWidth;
+    this.tooltip.style.left = `${fits ? right : Math.max(8, menu.left - this.tooltip.offsetWidth - 10)}px`;
+    this.tooltip.style.top = `${Math.max(56, Math.min(menu.top, window.innerHeight - this.tooltip.offsetHeight - 8))}px`;
+  }
+
+  private fillTip(c: CardButton, b: HTMLElement): void {
     this.tooltip.innerHTML = `<div class="tt-title">${c.label} <span class="tt-key">[${c.key}]</span></div>${c.cost !== undefined ? `<div class="tt-cost">${ICONS.amber}<b>${c.cost}</b></div>` : ''}<div class="tt-desc">${c.desc}</div>${!c.enabled && c.reason ? `<div class="tt-bad">${c.reason}</div>` : ''}`;
     const r = b.getBoundingClientRect();
     this.tooltip.style.display = 'block';
@@ -163,7 +183,7 @@ export class Hud {
 
   /** Threat panel: one row per hunter of the pack, plus the items of the most dangerous one. */
   private updatePack(world: World, me: number): void {
-    const rows = world.hunterPlayerIds.map((id) => {
+    const rows = world.hunterPlayerIds.map((id, i) => {
       const hp = world.players[id];
       const h = hp.hunter!;
       const hu = world.units.get(hp.unitId);
@@ -171,7 +191,7 @@ export class Hud {
       const st = !h.awake ? fmtTime(MATCH.hunterGrace - world.time) : alive ? `Lv${h.level}` : h.lives > 0 ? `↻${Math.ceil(hp.respawnTimer)}` : '消散';
       const lives = '◆'.repeat(Math.max(0, h.lives)) + '◇'.repeat(Math.max(0, MATCH.hunterLives - h.lives));
       const short = hp.name.replace(/^.*·/, '').replace(/）$/, '');
-      return `<span class="hrow${id === me ? ' me' : ''}${alive ? '' : ' down'}"><i style="background:${hp.color}"></i><em>${short}</em><b>${st}</b><span class="hl">${lives}</span></span>`;
+      return `<span class="hrow${id === me ? ' me' : ''}${alive ? '' : ' down'}"><i style="background:${INK_ART ? ['#ff8420', '#b9b1a3'][i % 2] : hp.color}"></i><em>${short}</em><b>${st}</b><span class="hl">${lives}</span></span>`;
     });
     const html = rows.join('');
     const el = $('v-hunter');
@@ -190,16 +210,18 @@ export class Hud {
     }
   }
 
+  /** simple controls: the checklist talks about tapping and offers one-tap helpers */
+  simple = false;
   private objSig = '';
   /** Early-game checklist; rebuilt only when its content changes. */
   private updateObjectives(world: World, me: number): void {
     const el = $('objectives');
-    const o = objectives(world, me);
+    const o = objectives(world, me, this.simple);
     const h = world.players[world.hunterPlayerIds[0]].hunter!;
     const wake = !h.awake ? `<div class="obj-wake">噬林魔群 <b>${fmtTime(MATCH.hunterGrace - world.time)}</b> 后苏醒</div>` : '';
     const html = o.visible
       ? `<div class="obj-title">守夜目标</div>${wake}<ol>${o.items
-          .map((it, i) => `<li class="${it.done ? 'done' : i === o.current ? 'now' : ''}"><i></i><span>${it.text}</span>${it.progress && !it.done ? `<em>${it.progress}</em>` : ''}<kbd>${it.key}</kbd></li>`)
+          .map((it, i) => `<li class="${it.done ? 'done' : i === o.current ? 'now' : ''}"><i></i><span>${it.text}</span>${it.progress && !it.done ? `<em>${it.progress}</em>` : ''}${it.action && i === o.current ? `<button data-tap="${it.action.tap}">${it.action.label}</button>` : it.key ? `<kbd>${it.key}</kbd>` : ''}</li>`)
           .join('')}</ol>`
       : '';
     if (html === this.objSig) return;
@@ -254,8 +276,8 @@ export class Hud {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
     const g = ctx.createRadialGradient(W / 2, H / 2, 4, W / 2, H / 2, W * 0.7);
-    g.addColorStop(0, '#f3f8e6');
-    g.addColorStop(1, '#bcd9a5');
+    g.addColorStop(0, tone('#f3f8e6', '#fffdf6'));
+    g.addColorStop(1, tone('#bcd9a5', '#d8d0c0'));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
     if (e.kind === 'unit') {
@@ -265,10 +287,20 @@ export class Hud {
       const sc = e.utype === 'hunter' ? (evo ? 1.4 : 1.9) : 2.1; // animals' ears (rabbits!) need headroom
       ctx.scale(sc, sc);
       const now = performance.now() / 1000;
-      if (e.utype === 'hunter') drawHunter(ctx, fake, world.players[e.owner].hunter!, now, world.players[e.owner].color);
-      else if (e.utype === 'guard') drawGuard(ctx, fake, world.players[e.owner].color, now);
-      else if (e.utype === 'ranger') drawRanger(ctx, fake, world.players[e.owner].color, now);
-      else drawSurvivor(ctx, fake, world.players[e.owner].color, now);
+      const color = world.players[e.owner].color;
+      const paint = (c: Ctx): void => {
+        if (e.utype === 'hunter') drawHunter(c, fake, world.players[e.owner].hunter!, now, color);
+        else if (e.utype === 'guard') drawGuard(c, fake, color, now);
+        else if (e.utype === 'ranger') drawRanger(c, fake, color, now);
+        else drawSurvivor(c, fake, color, now);
+      };
+      if (!INK_ART) paint(ctx);
+      else if (e.utype === 'hunter') {
+        const grey = world.hunterPlayerIds.indexOf(e.owner) === 1;
+        ctx.scale(0.72, 0.72); // the ink beast is drawn larger
+        drawInkHunter(ctx, fake, world.players[e.owner].hunter!, now, grey);
+        drawInkEyes(ctx, fake, world.players[e.owner].hunter!, now, grey);
+      } else inkLayer(ctx, paint);
     } else {
       const spr = buildingSprite(e.btype, e.level, world.players[e.owner].color, 0);
       const s = Math.min((W - 6) / spr.width, (H - 6) / spr.height);
@@ -281,7 +313,7 @@ export class Hud {
     if (!sel.length && world.players[me].faction === 'hunter') {
       if (this.infoSig !== 'hunter-guide') {
         this.infoSig = 'hunter-guide';
-        info.innerHTML = `<div class="hint"><b>狩猎指南</b><kbd>空格</kbd> 定位你的噬林魔 · <kbd>Y</kbd> 镜头跟随 · <kbd>右键</kbd> 地面移动 · <kbd>右键</kbd> 建筑或守夜人攻击<br><kbd>Q</kbd> 扑杀 <kbd>W</kbd> 震地咆哮 <kbd>E</kbd> 腐蚀撕裂（随等级解锁）· <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd><kbd>Z</kbd> 用魂火购买装备<br>撕咬<b>琥珀泉</b>得到 3 倍魂火，啃墙只得一半——绕开城墙直扑经济！巢穴附近可快速回血。</div>`;
+        info.innerHTML = `<div class="hint"><b>狩猎指南</b><kbd>空格</kbd> 定位你的噬林魔 · <kbd>Y</kbd> 镜头跟随 · <kbd>右键</kbd> 地面移动 · <kbd>右键</kbd> 建筑或守夜人攻击<br><kbd>Q</kbd> 扑杀 <kbd>W</kbd> 震地咆哮 <kbd>E</kbd> 腐蚀撕裂（随等级解锁）· <kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><kbd>F</kbd><kbd>Z</kbd> 用魂火购买装备<br>撕咬琥珀泉得到 3 倍魂火，啃墙只得一半——绕开城墙直扑经济！巢穴附近可快速回血。</div>`;
         this.pctx.clearRect(0, 0, this.portrait.width, this.portrait.height);
       }
       return;
@@ -289,7 +321,7 @@ export class Hud {
     if (!sel.length) {
       if (this.infoSig !== 'none') {
         this.infoSig = 'none';
-        info.innerHTML = `<div class="hint"><b>守夜指南</b><kbd>空格</kbd> 选中并定位守夜人 · <kbd>Y</kbd> 镜头跟随 · <kbd>右键</kbd> 移动 / 修理 / 攻击<br><kbd>Q</kbd> 琥珀泉 <kbd>W</kbd> 壁垒 <kbd>E</kbd> 林门 <kbd>R</kbd> 弩塔 · 按住 <kbd>Shift</kbd> 连续建造<br>小地图上的金色圆圈是未被占据的林间空地，缺口越少越易防守。</div>`;
+        info.innerHTML = `<div class="hint"><b>守夜指南</b><kbd>空格</kbd> 选中并定位守夜人 · <kbd>Y</kbd> 镜头跟随 · <kbd>右键</kbd> 移动 / 修理 / 攻击<br><kbd>Q</kbd> 琥珀泉 <kbd>W</kbd> 壁垒 <kbd>E</kbd> 林门 <kbd>R</kbd> 弩塔 · 按住 <kbd>Shift</kbd> 连续建造<br>小地图上的琥珀色方框是空房间，门越少越好守。</div>`;
         this.pctx.clearRect(0, 0, this.portrait.width, this.portrait.height);
       }
       return;
@@ -366,7 +398,7 @@ export class Hud {
     const perk = perkAt(b.btype, b.level);
     if (perk) status += `<div class="perkline"><b>【${perk.name}】</b>${perk.desc}</div>`;
     if (brief) return `${this.hpBar(b.hp, b.maxHp)}`;
-    return `<div class="title">${def.name} <small>${name}Lv${b.level + 1}/${def.levels.length}</small></div>${this.hpBar(b.hp, b.maxHp)}${status}<div class="stats">${stats.map((s) => `<span>${s}</span>`).join('')}</div><div class="owner" style="color:${owner.color}">${owner.name === '你' ? '你的建筑' : owner.name}</div>`;
+    return `<div class="title">${def.name} <small>${name}Lv${b.level + 1}/${def.levels.length}</small></div>${this.hpBar(b.hp, b.maxHp)}${status}<div class="stats">${stats.map((s) => `<span>${s}</span>`).join('')}</div><div class="owner" style="color:${tone(owner.color, 'var(--ink)')}">${owner.name === '你' ? '你的建筑' : owner.name}</div>`;
   }
 
   private bannerTimer = 0;
