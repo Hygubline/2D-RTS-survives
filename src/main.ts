@@ -72,7 +72,7 @@ const HELP_CLASSIC = `
   </div>
 </div>`;
 
-const helpText = (): string => (game.input.controls === 'simple' ? HELP_SIMPLE : HELP_CLASSIC);
+
 
 /** Button that flips between tap controls and the full RTS controls. */
 const controlsLabel = (): string => `操作：${game.input.controls === 'simple' ? '简易（点按）' : '经典（RTS）'}`;
@@ -80,16 +80,15 @@ function flipControls(btn: HTMLElement): void {
   game.setControls(game.input.controls === 'simple' ? 'classic' : 'simple');
   btn.textContent = controlsLabel();
 }
-const quickKeys = (): string =>
-  game.input.controls === 'simple'
-    ? '挑房间安家 · 点空格建造 · 点建筑升级 · 拖动看地图'
-    : '<kbd>空格</kbd> 定位守夜人 <kbd>右键</kbd> 移动 <kbd>Q</kbd> 琥珀泉 <kbd>W</kbd> 壁垒 <kbd>E</kbd> 林门 <kbd>R</kbd> 弩塔';
-
 const ARC = [
   { n: '壹', name: '逃亡', time: `0:00 – ${fmtClock(PHASES.midAt)}`, text: '寻一间林间空房，在噬林魔苏醒前封墙、种下琥珀泉。' },
   { n: '贰', name: '坚守', time: `${fmtClock(PHASES.midAt)} – ${fmtClock(PHASES.lateAt)}`, text: '经济指数成长，塔在特定等级质变；破墙就撤，换地重建。' },
   { n: '叁', name: '反攻', time: `${fmtClock(PHASES.lateAt)} 之后`, text: '兵营出兵、点亮破晓祭坛，在血月之下终结噬林魔。' },
 ];
+
+/** How the night unfolds, then the controls in use. */
+const helpText = (): string =>
+  `<div class="arc">${ARC.map((a) => `<div class="arc-step"><i>${a.n}</i><b>${a.name}</b><small>${a.time}</small><p>${a.text}</p></div>`).join('')}</div>${game.input.controls === 'simple' ? HELP_SIMPLE : HELP_CLASSIC}`;
 
 function showStart(): void {
   game.hud.showOverlay(
@@ -97,19 +96,16 @@ function showStart(): void {
     <div class="crest"></div>
     <h1>烬林守夜</h1>
     <p class="sub">ASHWOOD VIGIL</p>
-    <p class="tagline">四位守夜人，两头越杀越强的噬林魔。<br>熬过这一夜。</p>
-    <div class="arc">${ARC.map((a) => `<div class="arc-step"><i>${a.n}</i><b>${a.name}</b><small>${a.time}</small><p>${a.text}</p></div>`).join('<span class="arc-link"></span>')}</div>
-    <div class="wins"><span>胜利条件</span><em>坚守至黎明 ${MATCH.surviveSeconds / 60}:00</em><em>破晓祭坛充能 ${ALTAR.charge} 秒</em><em>击倒两头噬林魔（各 ${MATCH.hunterLives} 条命）</em></div>
+    <p class="tagline">四位守夜人，两头噬林魔，熬过这一夜。</p>
     <div class="roles">
-      <button class="role warden" id="btn-start"><i></i><b>守夜人</b><span>点燃灯火，开始守夜</span><small>筑墙 · 种琥珀泉 · 与 3 名 AI 守夜人熬到黎明</small></button>
-      <button class="role hunter" id="btn-hunt"><i></i><b>噬林魔</b><span>苏醒吧，开始狩猎</span><small>与 AI 同伴灰鬃一起撕开 4 座营地</small></button>
+      <button class="role warden" id="btn-start"><i></i><b>守夜人</b><span>安家、筑墙、守到天亮</span></button>
+      <button class="role hunter" id="btn-hunt"><i></i><b>噬林魔</b><span>破门、猎杀、越杀越强</span></button>
     </div>
     <div class="actions">
       <button class="ghost" id="btn-online">联机对战</button>
       <button class="ghost" id="btn-manual">守夜手册</button>
       <button class="ghost" id="btn-controls">${controlsLabel()}</button>
     </div>
-    <p class="quickkeys">${quickKeys()}</p>
     <p class="seed">地图种子 ${seed}</p>
   </div>`,
     'night',
@@ -127,7 +123,6 @@ function showStart(): void {
   });
   document.getElementById('btn-controls')!.addEventListener('click', (e) => {
     flipControls(e.currentTarget as HTMLElement);
-    document.querySelector('.quickkeys')!.innerHTML = quickKeys();
   });
   document.getElementById('btn-online')!.addEventListener('click', () => new Lobby(game, showStart).open());
   document.getElementById('btn-manual')!.addEventListener('click', () => {
@@ -136,8 +131,6 @@ function showStart(): void {
   });
 }
 
-document.getElementById('btn-mute')!.addEventListener('click', () => game.toggleMute());
-game.syncMuteButton();
 // browsers only allow audio after a user gesture; UI buttons also get a soft click
 const unlockAudio = (): void => game.sfx.unlock();
 window.addEventListener('pointerdown', unlockAudio);
@@ -148,6 +141,8 @@ document.addEventListener('click', (e) => {
 
 game.onMenu = showStart;
 document.getElementById('btn-menu')!.addEventListener('click', openGameMenu);
+
+const muteLabel = (): string => `音效：${game.sfx.muted ? '关' : '开'}`;
 
 /** In-game menu: pauses a solo match; online it only offers leaving. */
 function openGameMenu(): void {
@@ -160,6 +155,7 @@ function openGameMenu(): void {
     `<div class="panel game-menu"><h2>菜单</h2>
       <button class="big" id="gm-resume">继续</button>
       ${online ? '' : `<button class="ghost" id="gm-restart">重新开始（${hunter ? '噬林魔' : '守夜人'}）</button><button class="ghost" id="gm-swap">改玩${hunter ? '守夜人' : '噬林魔'}</button>`}
+      <button class="ghost" id="gm-mute">${muteLabel()}</button>
       <button class="ghost" id="gm-controls">${controlsLabel()}</button>
       <button class="ghost" id="gm-help">守夜手册</button>
       <button class="ghost" id="gm-quit">${online ? '离开联机对局' : '返回主菜单'}</button>
@@ -173,6 +169,10 @@ function openGameMenu(): void {
   on('gm-restart', () => game.newMatch((Math.random() * 1e9) | 0));
   on('gm-swap', () => game.newMatch((Math.random() * 1e9) | 0, hunter ? 0 : 4));
   on('gm-controls', () => flipControls(document.getElementById('gm-controls')!));
+  on('gm-mute', () => {
+    game.toggleMute();
+    document.getElementById('gm-mute')!.textContent = muteLabel();
+  });
   on('gm-help', () => {
     game.hud.showOverlay(`<div class="panel help"><h2>守夜手册</h2>${helpText()}<button class="big" id="btn-close-help">返回菜单</button></div>`);
     document.getElementById('btn-close-help')!.addEventListener('click', openGameMenu);
@@ -185,14 +185,6 @@ function openGameMenu(): void {
 }
 
 document.getElementById('btn-pause')!.addEventListener('click', () => game.togglePause());
-document.getElementById('btn-help')!.addEventListener('click', () => {
-  if (!game.isOver()) game.paused = true;
-  game.hud.showOverlay(`<div class="panel help"><h2>守夜手册</h2>${helpText()}<button class="big" id="btn-close-help">继续</button></div>`);
-  document.getElementById('btn-close-help')!.addEventListener('click', () => {
-    game.hud.hideOverlay();
-    game.paused = false;
-  });
-});
 
 showStart();
 

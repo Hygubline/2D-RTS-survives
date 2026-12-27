@@ -1296,10 +1296,6 @@
 }
 
 /* mute toggle */
-#btn-mute .cross { display: none; }
-#btn-mute.off .cross { display: inline; }
-#btn-mute.off .wave { display: none; }
-#btn-mute.off { opacity: 0.6; }
 
 /* hunter pack threat panel: one row per hunter */
 .threat .pack {

@@ -106,7 +106,7 @@ export class Game implements GameHost {
   /** Opening tips for the role the local player is in. */
   private intro(): void {
     if (this.world.players[this.view.localPlayer].faction === 'hunter') {
-      this.toast('你是噬林魔。50 秒后在巢穴苏醒——同伴灰鬃由 AI 操控，与你一起狩猎。', 'good');
+      this.toast(`你是噬林魔。${MATCH.hunterGrace} 秒后在巢穴苏醒——同伴灰鬃由 AI 操控，与你一起狩猎。`, 'good');
       this.toast(`${this.view.simple ? '点' : '右键'}地面移动，${this.view.simple ? '点' : '右键'}建筑或守夜人攻击；Q W E 释放技能，A S D F Z 用魂火购买装备。`, 'info');
       return;
     }
@@ -193,7 +193,7 @@ export class Game implements GameHost {
     this.focusWarden();
     const me = this.world.players[m.seat];
     this.start();
-    this.toast(me.faction === 'hunter' ? '你是噬林魔。50 秒后在巢穴苏醒：点地面移动、点目标攻击，Q W E 释放技能，A S D F Z 购买装备。' : '你是守夜人。和队友一起在噬林魔苏醒前筑好营地！', 'good');
+    this.toast(me.faction === 'hunter' ? `你是噬林魔。${MATCH.hunterGrace} 秒后在巢穴苏醒：点地面移动、点目标攻击，Q W E 释放技能，A S D F Z 购买装备。` : '你是守夜人。和队友一起在噬林魔苏醒前筑好营地！', 'good');
   }
 
   /** Close the online session (if any). */
@@ -224,15 +224,7 @@ export class Game implements GameHost {
 
   toggleMute(): void {
     this.sfx.setMuted(!this.sfx.muted);
-    this.syncMuteButton();
     this.toast(this.sfx.muted ? '音效已关闭（M 开启）' : '音效已开启', 'info');
-  }
-
-  syncMuteButton(): void {
-    const b = document.getElementById('btn-mute');
-    if (!b) return;
-    b.classList.toggle('off', this.sfx.muted);
-    b.title = this.sfx.muted ? '开启音效 (M)' : '关闭音效 (M)';
   }
 
   isOver(): boolean {

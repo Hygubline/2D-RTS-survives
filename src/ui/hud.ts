@@ -12,7 +12,7 @@ import { cardFor, type CardButton } from './commands';
 import { ICONS } from './icons';
 import { chipify } from './statIcons';
 import { Backdrop, type SceneMode } from './backdrop';
-import { objectives } from './objectives';
+import { objectives, type ObjectiveState } from './objectives';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -165,10 +165,18 @@ export class Hud {
     const p = world.players[me];
     $('v-amber').textContent = String(Math.floor(p.amber));
     $('v-income').textContent = `+${playerIncome(world, me).toFixed(1)}`;
-    $('v-lives').textContent = `${p.lives}`;
+    this.showLives(p.lives, MATCH.survivorLives);
     $('v-tech').textContent = `${p.labLevel}`;
     const raw = playerRawIncome(world, me);
     $('v-income').title = raw > playerIncome(world, me) + 0.05 ? `原始收入 ${raw.toFixed(1)}/秒（超过软上限部分效率降低）` : '每秒收入';
+  }
+
+  private showLives(left: number, max: number): void {
+    const el = $('v-lives');
+    const html = `${'♥'.repeat(Math.max(0, left))}<s>${'♥'.repeat(Math.max(0, max - left))}</s>`;
+    if (el.dataset.sig === html) return;
+    el.dataset.sig = html;
+    el.innerHTML = html;
   }
 
   private updateTopHunter(world: World, p: Player): void {
@@ -177,7 +185,7 @@ export class Hud {
     $('v-amber').textContent = String(Math.floor(h.soulfire));
     $('v-income').textContent = h.level >= HUNTER.maxLevel ? `Lv${h.level}` : `Lv${h.level} · ${Math.floor((h.xp / need) * 100)}%`;
     $('v-income').title = '';
-    $('v-lives').textContent = `${h.lives}`;
+    this.showLives(h.lives, MATCH.hunterLives);
     $('v-tech').textContent = h.scentActive > 0 ? '嗅探中' : fmtTime(h.scentTimer);
   }
 
@@ -191,7 +199,7 @@ export class Hud {
       const st = !h.awake ? fmtTime(MATCH.hunterGrace - world.time) : alive ? `Lv${h.level}` : h.lives > 0 ? `↻${Math.ceil(hp.respawnTimer)}` : '消散';
       const lives = '◆'.repeat(Math.max(0, h.lives)) + '◇'.repeat(Math.max(0, MATCH.hunterLives - h.lives));
       const short = hp.name.replace(/^.*·/, '').replace(/）$/, '');
-      return `<span class="hrow${id === me ? ' me' : ''}${alive ? '' : ' down'}"><i style="background:${INK_ART ? ['#ff8420', '#b9b1a3'][i % 2] : hp.color}"></i><em>${short}</em><b>${st}</b><span class="hl">${lives}</span></span>`;
+      return `<span class="hrow${id === me ? ' me' : ''}${alive ? '' : ' down'}"><i style="--eye:${INK_ART ? ['#ff8420', '#f1ebdc'][i % 2] : hp.color}"></i><em>${short}</em><b>${st}</b><span class="hl">${lives}</span></span>`;
     });
     const html = rows.join('');
     const el = $('v-hunter');
@@ -213,6 +221,14 @@ export class Hud {
   /** simple controls: the checklist talks about tapping and offers one-tap helpers */
   simple = false;
   private objSig = '';
+  /** Tap controls show one step at a time, with a dot for each step of the list. */
+  private objectiveStep(o: ObjectiveState, wake: string): string {
+    const it = o.items[o.current];
+    const dots = o.items.map((s, i) => `<i class="${s.done ? 'done' : i === o.current ? 'now' : ''}"></i>`).join('');
+    const button = it.action ? `<button data-tap="${it.action.tap}">${it.action.label}</button>` : '';
+    return `<div class="obj-step"><b>${it.text}</b>${it.progress ? `<em>${it.progress}</em>` : ''}${button}</div><div class="obj-foot"><span class="obj-dots">${dots}</span>${wake}</div>`;
+  }
+
   /** Early-game checklist; rebuilt only when its content changes. */
   private updateObjectives(world: World, me: number): void {
     const el = $('objectives');
@@ -220,7 +236,9 @@ export class Hud {
     const h = world.players[world.hunterPlayerIds[0]].hunter!;
     const wake = !h.awake ? `<div class="obj-wake">噬林魔群 <b>${fmtTime(MATCH.hunterGrace - world.time)}</b> 后苏醒</div>` : '';
     const html = o.visible
-      ? `<div class="obj-title">守夜目标</div>${wake}<ol>${o.items
+      ? this.simple
+        ? this.objectiveStep(o, wake)
+        : `<div class="obj-title">守夜目标</div>${wake}<ol>${o.items
           .map((it, i) => `<li class="${it.done ? 'done' : i === o.current ? 'now' : ''}"><i></i><span>${it.text}</span>${it.progress && !it.done ? `<em>${it.progress}</em>` : ''}${it.action && i === o.current ? `<button data-tap="${it.action.tap}">${it.action.label}</button>` : it.key ? `<kbd>${it.key}</kbd>` : ''}</li>`)
           .join('')}</ol>`
       : '';
