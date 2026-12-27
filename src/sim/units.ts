@@ -3,6 +3,7 @@ import { inRoom, ownRoomOf } from './home';
 import { tileCenter, tileOf } from './grid';
 import { findPath, nearestPassable, passCost, smoothPath, walkableLine, type TileRect } from './pathfinding';
 import { ARMY_RULES } from '../config/lategame';
+import { isSteering, keepRoomJobs, steer } from './steer';
 import { factionOf, isArmy, type Building, type Faction, type Order, type Unit, type World } from './types';
 import { visibleToSurvivors } from './vision';
 import {
@@ -384,6 +385,8 @@ export function updateUnits(world: World): void {
     // idle army defends itself
     if (!u.orders.length && isArmy(u.utype)) acquireHunter(world, u);
 
+    const steering = isSteering(u);
+    if (steering) keepRoomJobs(world, u);
     const o = disabled ? undefined : u.orders[0];
     if (o) {
       switch (o.type) {
@@ -407,6 +410,7 @@ export function updateUnits(world: World): void {
 
     const speed = st.speed * (u.slowTimer > 0 ? 1 - u.slowAmount : 1);
     if (rooted) u.moving = false;
+    else if (steering) steer(world, u, speed);
     else follow(world, u, speed);
 
     // stuck detection

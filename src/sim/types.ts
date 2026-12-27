@@ -58,6 +58,8 @@ export interface Unit {
   facing: number;
   alive: boolean;
   orders: Order[];
+  /** direction keys held by the player: -1, 0 or 1 on each axis */
+  steer: Point;
   path: Point[];
   pathIdx: number;
   pathGoalKey: string;
@@ -165,6 +167,8 @@ export interface Player {
   strategy: string;
   deaths: number;
   sheltersBuilt: number;
+  /** world time from which this warden may take a room (again) */
+  claimAt: number;
   aiState?: Record<string, unknown>;
   hunter?: HunterState;
   stats: { incomeSamples: number[]; hunterDamage: number; armyTrained: number };
@@ -183,10 +187,10 @@ export interface Grove {
   y1: number;
   /** top-left tiles of the 2x2 building cells */
   cells: Point[];
-  doors: number;
-  gaps: Point[]; // door tiles (to be walled)
+  /** the only way in: one tile, closed by one gate */
+  door: Point;
   interior: Point[];
-  claimedBy: number; // player id, -1 if free
+  claimedBy: number; // owner, or the AI warden on its way here; -1 if nobody
 }
 
 export type DamageSource = 'melee' | 'bolt' | 'frost' | 'ember' | 'stone' | 'arrow' | 'burn' | 'thorns' | 'skill' | 'cleave';

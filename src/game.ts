@@ -10,7 +10,7 @@ import { BUILDINGS, investedValue } from './config/balance';
 import { nearestPassable } from './sim/pathfinding';
 import { tileCenter } from './sim/grid';
 import { Camera, roomZoom, SIMPLE_ZOOM } from './render/camera';
-import { settleSigns } from './render/tapHints';
+import { roomLabels } from './render/tapHints';
 import { homeOf } from './sim/home';
 import { Renderer, type ViewState } from './render/renderer';
 import { Hud } from './ui/hud';
@@ -111,12 +111,12 @@ export class Game implements GameHost {
       return;
     }
     if (this.view.simple) {
-      this.toast('点一间标着“点此安家”的林间房间，或让左上角的“帮我选”替你挑一处。', 'info');
-      this.toast('拖动画面看地图，点地面走路，点自己的建筑升级。', 'info');
+      this.toast('点地面或按方向键走路，走进哪间空房，哪间就归你。数字是房里的格子数。', 'info');
+      this.toast('拖动画面看地图，点自己的建筑升级。', 'info');
       return;
     }
-    this.toast('寻找被树墙围住的林间房间，在噬林魔苏醒前建好庇护所 (Z) 与琥珀泉 (Q)。', 'info');
-    this.toast('用壁垒 (W) 与林门 (E) 封住房间门口——林门只放行守夜人。', 'info');
+    this.toast('走进一间被树墙围住的空房，它就归你，庇护所会自动搭好；再种下琥珀泉 (Q)。', 'info');
+    this.toast('每间房只有一个门：在门口建一扇林门 (E) 就封好了，它只放行守夜人。', 'info');
   }
 
   showTip(c: CardButton | null, el: HTMLElement | null): void {
@@ -304,7 +304,7 @@ export class Game implements GameHost {
         }
       }
       if (e.e === 'built' && e.owner === me && e.btype === 'shelter' && this.view.simple) this.frameHome();
-      if (e.e === 'built' && e.owner === me && e.btype === 'shelter') this.toast(this.view.simple ? '安家了！点房里的空格就能盖东西，点闪烁的门口可以一键封门。' : '闪烁的金色虚线格是空地缺口——用壁垒 (W) / 林门 (E) 封住它们，可按住左键拖拽成线。', 'good');
+      if (e.e === 'built' && e.owner === me && e.btype === 'shelter') this.toast(this.view.simple ? '这间房归你了！点空格盖东西，点闪烁的门口装上林门。' : '这间房归你了！在闪烁的门口建一扇林门 (E) 就能封住它。', 'good');
       if (e.e === 'gameover') this.gameOver(e.winner, e.reason);
     }
     w.events.length = 0;
@@ -573,7 +573,7 @@ export class Game implements GameHost {
           hunter: hu && hu.alive ? { x: hu.x, y: hu.y, hp: hu.hp, level: w.players[hu.owner].hunter!.level } : null,
           myBuildings: [...w.buildings.values()].filter((b) => b.owner === 0).map((b) => ({ id: b.id, btype: b.btype, level: b.level, constructing: b.constructing, hp: b.hp, tx: b.tx, ty: b.ty })),
           selection: [...this.view.selection],
-          groves: w.groves.map((g) => ({ cx: g.cx, cy: g.cy, r: g.r, claimedBy: g.claimedBy, gaps: g.gaps })),
+          groves: w.groves.map((g) => ({ cx: g.cx, cy: g.cy, r: g.r, claimedBy: g.claimedBy, door: g.door })),
           camera: { x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom },
         };
       },
@@ -599,7 +599,7 @@ export class Game implements GameHost {
         for (const id of ids) this.view.selection.add(id);
       },
       world: () => this.world,
-      settleSigns: () => settleSigns(this.world, this.view.localPlayer, this.cam).map((s) => ({ x: s.x, y: s.y, cx: s.grove.cx, cy: s.grove.cy })),
+      roomLabels: () => roomLabels(this.world, this.view.localPlayer, this.cam).map((s) => ({ x: s.x, y: s.y, cx: s.grove.cx, cy: s.grove.cy })),
       hudTop: HUD_TOP,
       hudBottom: HUD_BOTTOM,
     };

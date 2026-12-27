@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BUILDINGS, TILE } from '../src/config/balance';
+import { TILE } from '../src/config/balance';
 import { PHASES } from '../src/config/lategame';
 import { applyCommand } from '../src/sim/commands';
-import { anchorFor, homeOf, isFreeGrove, plannedTiles, sealCost, sealPlan, shelterSpot, suggestGrove } from '../src/sim/home';
+import { anchorFor, freeCells, homeOf, isFreeGrove, openDoor, plannedTiles, shelterSpot } from '../src/sim/home';
 import { stepWorld } from '../src/sim/step';
 import type { World } from '../src/sim/types';
 import { createWorld, finishConstruction, placeBuilding } from '../src/sim/world';
@@ -33,28 +33,23 @@ function reaches(w: World, sx: number, sy: number, f: 'survivor' | 'hunter'): bo
 }
 
 describe('tap intent', () => {
-  it('offers to settle a free clearing, and walks elsewhere', () => {
+  it('just walks while homeless: into a free room, a taken one or the open', () => {
     const w = fresh();
-    const g = w.groves[0];
-    expect(resolveTap(w, 0, null, g.cx, g.cy)).toMatchObject({ do: 'menu', menu: { kind: 'settle' } });
-    expect(resolveTap(w, 0, null, w.plaza.x, w.plaza.y)).toEqual({ do: 'move' });
+    const [a, b] = w.groves;
+    placeBuilding(w, 1, 'shelter', b.cx - 1, b.cy - 1);
+    expect(isFreeGrove(w, a, 0)).toBe(true);
+    expect(isFreeGrove(w, b, 0)).toBe(false);
+    for (const p of [a.door, { x: a.cx, y: a.cy }, b.door, w.plaza]) expect(resolveTap(w, 0, null, p.x, p.y)).toEqual({ do: 'move' });
   });
 
-  it('does not offer a clearing another warden took', () => {
-    const w = fresh();
-    const g = w.groves[0];
-    placeBuilding(w, 1, 'shelter', g.cx - 1, g.cy - 1);
-    expect(isFreeGrove(w, g, 0)).toBe(false);
-    expect(suggestGrove(w, 0, { x: g.cx * TILE, y: g.cy * TILE })).not.toBe(g);
-    const t = g.interior.find((p) => w.grid.buildable(p.x, p.y))!;
-    expect(resolveTap(w, 0, null, t.x, t.y)).toEqual({ do: 'move' });
-  });
-
-  it('opens build, gap and building menus at home', () => {
+  it('opens build and building menus at home, and builds the gate in one tap', () => {
     const { w, g, home } = settled();
-    const t = g.interior.find((p) => w.grid.buildable(p.x, p.y) && !g.gaps.includes(p))!;
+    const t = freeCells(w, g)[0];
     expect(resolveTap(w, 0, null, t.x, t.y)).toMatchObject({ menu: { kind: 'build' } });
-    expect(resolveTap(w, 0, null, g.gaps[0].x, g.gaps[0].y)).toMatchObject({ menu: { kind: 'gap' } });
+    expect(resolveTap(w, 0, null, g.door.x, g.door.y)).toEqual({ do: 'gate' });
+    const gate = placeBuilding(w, 0, 'gate', g.door.x, g.door.y);
+    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, y]) => [g.door.x + x, g.door.y + y]).find(([x, y]) => x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1)!;
+    expect(resolveTap(w, 0, null, near[0], near[1])).toMatchObject({ menu: { kind: 'building', id: gate.id } });
     expect(resolveTap(w, 0, home.shelter, 0, 0)).toMatchObject({ menu: { kind: 'building', id: home.shelter.id } });
   });
 
@@ -64,12 +59,6 @@ describe('tap intent', () => {
     expect(resolveTap(w, 0, b, b.tx, b.ty)).toEqual({ do: 'help', targetId: b.id });
     finishConstruction(w, b);
     expect(resolveTap(w, 0, b, b.tx, b.ty)).toEqual({ do: 'inspect', id: b.id });
-  });
-
-  it('lets a homeless player settle in the open once every clearing is taken', () => {
-    const w = fresh();
-    for (const g of w.groves) g.claimedBy = 1;
-    expect(resolveTap(w, 0, null, w.plaza.x, w.plaza.y)).toMatchObject({ menu: { kind: 'settle' } });
   });
 });
 
@@ -85,7 +74,7 @@ describe('footprints', () => {
       expect(t.x - a.x).toBeLessThan(2);
       expect(t.y - a.y).toBeGreaterThanOrEqual(0);
       expect(t.y - a.y).toBeLessThan(2);
-      for (let y = a.y; y < a.y + 2; y++) for (let x = a.x; x < a.x + 2; x++) expect(g.gaps.some((q) => q.x === x && q.y === y)).toBe(false);
+      for (let y = a.y; y < a.y + 2; y++) for (let x = a.x; x < a.x + 2; x++) expect(g.door.x === x && g.door.y === y).toBe(false);
     }
     expect(placed).toBeGreaterThan(10);
   });
@@ -99,43 +88,33 @@ describe('footprints', () => {
   });
 });
 
-describe('one-tap seal', () => {
-  it('closes every clearing on many maps and leaves the warden a working door', () => {
+describe('one gate per room', () => {
+  it('closes every room on many maps and still lets the warden out', () => {
     for (let seed = 1; seed <= 12; seed++)
-      for (const g of fresh(seed).groves.map((o) => o.id)) {
+      for (const id of fresh(seed).groves.map((o) => o.id)) {
         const w = fresh(seed);
-        for (const p of w.players) p.isAI = false;
-        w.players[0].amber = 1000;
-        const grove = w.groves[g];
-        const s = shelterSpot(w, grove)!;
+        const g = w.groves[id];
+        const s = shelterSpot(w, g)!;
         finishConstruction(w, placeBuilding(w, 0, 'shelter', s.x, s.y));
-        const u = w.units.get(w.players[0].unitId)!;
-        u.x = u.px = (grove.cx + 0.5) * TILE;
-        u.y = u.py = (grove.cy + 2.5) * TILE;
-        const plan = sealPlan(w, homeOf(w, 0)!, u, NONE);
-        expect(plan.length).toBe(grove.gaps.length);
-        expect(sealCost(plan)).toBe(plan.reduce((n, p) => n + BUILDINGS[p.btype].levels[0].cost, 0));
-        plan.forEach((p, i) => applyCommand(w, 0, { t: 'order', unitIds: [u.id], order: { type: 'build', btype: p.btype, tx: p.x, ty: p.y }, queue: i > 0 }));
-        for (let i = 0; i < 20 * 34 && u.orders.length; i++) stepWorld(w);
-        const where = `seed ${seed} clearing ${g}`;
-        expect(grove.gaps.filter((q) => !w.grid.occ[w.grid.idx(q.x, q.y)]), where).toEqual([]);
-        const blocked = (f: 'survivor' | 'hunter') => reaches(w, s.x + 1, s.y + 3, f);
-        expect(blocked('survivor'), `${where}: warden can leave`).toBe(true);
-        expect(blocked('hunter'), `${where}: hunter is kept out`).toBe(false);
+        const where = `seed ${seed} room ${id}`;
+        expect(reaches(w, g.cx, g.cy, 'hunter'), `${where}: open at first`).toBe(true);
+        placeBuilding(w, 0, 'gate', g.door.x, g.door.y);
+        expect(reaches(w, g.cx, g.cy, 'survivor'), `${where}: warden can leave`).toBe(true);
+        expect(reaches(w, g.cx, g.cy, 'hunter'), `${where}: hunter is kept out`).toBe(false);
       }
   });
 
-  it('is really carried out by the warden and then has nothing left to do', () => {
+  it('is really built by the warden, once', () => {
     const { w, g, home, u } = settled();
-    w.players[0].amber = 1000;
     u.x = u.px = (g.cx + 0.5) * TILE;
-    u.y = u.py = (g.cy + 2.5) * TILE;
-    for (const [i, s] of sealPlan(w, home, u, NONE).entries())
-      applyCommand(w, 0, { t: 'order', unitIds: [u.id], order: { type: 'build', btype: s.btype, tx: s.x, ty: s.y }, queue: i > 0 });
-    expect(sealPlan(w, home, u, plannedTiles(w, u))).toEqual([]);
-    for (let i = 0; i < 20 * 60 && u.orders.length; i++) stepWorld(w);
-    expect(g.gaps.every((t) => w.grid.occ[w.grid.idx(t.x, t.y)] > 0)).toBe(true);
-    expect(sealPlan(w, home, u, NONE)).toEqual([]);
+    u.y = u.py = (g.cy + 0.5) * TILE;
+    const at = openDoor(w, home, NONE)!;
+    expect(at).toEqual(g.door);
+    applyCommand(w, 0, { t: 'order', unitIds: [u.id], order: { type: 'build', btype: 'gate', tx: at.x, ty: at.y }, queue: false });
+    expect(openDoor(w, home, plannedTiles(w, u))).toBeNull();
+    for (let i = 0; i < 20 * 20 && u.orders.length; i++) stepWorld(w);
+    expect(w.buildings.get(w.grid.occ[w.grid.idx(g.door.x, g.door.y)])).toMatchObject({ btype: 'gate', constructing: false });
+    expect(openDoor(w, home, NONE)).toBeNull();
   });
 });
 
@@ -166,7 +145,7 @@ describe('menus', () => {
 
   it('offers upgrade-all for equal buildings and repair only when damaged', () => {
     const { w, g } = settled();
-    const walls = g.gaps.slice(0, 3).map((t) => placeBuilding(w, 0, 'wall', t.x, t.y));
+    const walls = freeCells(w, g).slice(0, 3).map((t) => placeBuilding(w, 0, 'bolt', t.x, t.y));
     walls.forEach((b) => finishConstruction(w, b));
     const m = { kind: 'building', id: walls[0].id } as const;
     expect(labels(w, m)).toContain('tap:upgradeAll');
@@ -180,7 +159,7 @@ describe('menus', () => {
     const b = placeBuilding(w, 0, 'barracks', g.cx + 1, g.cy + 1);
     finishConstruction(w, b);
     b.hp = 10;
-    for (const m of [{ kind: 'building', id: b.id }, { kind: 'gap', tx: g.gaps[0].x, ty: g.gaps[0].y }] as const) {
+    for (const m of [{ kind: 'building', id: b.id }, { kind: 'build', tx: g.cells[0].x, ty: g.cells[0].y }] as const) {
       const keys = menuModel(w, 0, m)!.entries.map((e) => e.key);
       expect(new Set(keys).size).toBe(keys.length);
     }

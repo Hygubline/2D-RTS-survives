@@ -45,8 +45,7 @@ const g = await page.evaluate(() => {
   const free = w.groves.filter((g) => g.claimedBy === -1);
   free.sort((a, b) => Math.hypot(a.cx * 32 - u.x, a.cy * 32 - u.y) - Math.hypot(b.cx * 32 - u.x, b.cy * 32 - u.y));
   const gr = free[0];
-  gr.claimedBy = 0; // reserve for the human in this test
-  return { cx: gr.cx, cy: gr.cy, r: gr.r, gaps: gr.gaps, interior: gr.interior };
+  return { cx: gr.cx, cy: gr.cy, r: gr.r, door: gr.door, interior: gr.interior };
 });
 
 // --- right click move (via minimap right-click then precise right-click)
@@ -61,17 +60,10 @@ s = await state();
 const dist = Math.hypot(s.unit.x - (g.cx + 0.5) * 32, s.unit.y - (g.cy + 0.5) * 32);
 check('A* path reaches grove centre (around trees)', dist < 24, `dist=${dist.toFixed(1)} t=${s.time.toFixed(1)}`);
 
-// --- build shelter with Z hotkey + click
-await page.keyboard.press('z');
-p = await tileScreen(g.cx, g.cy);
-await page.mouse.move(p.x, p.y);
-await page.waitForTimeout(50);
-await shot('03-placement-preview');
-await page.mouse.click(p.x, p.y);
-await ff(8);
+// --- walking in took the room; the shelter came with it
 s = await state();
 const shelter = s.myBuildings.find((b) => b.btype === 'shelter');
-check('shelter placed and built', !!shelter && !shelter.constructing, JSON.stringify(shelter));
+check('entering the free room took it, shelter included', !!shelter && !shelter.constructing, JSON.stringify(shelter));
 
 // --- harvester: find a free 2x2 spot inside the grove
 const spot = await page.evaluate((g) => {
@@ -80,7 +72,7 @@ const spot = await page.evaluate((g) => {
   for (const t of g.interior) {
     let ok = true;
     for (let y = t.y; y < t.y + 2; y++) for (let x = t.x; x < t.x + 2; x++) if (!inside.has(y * 1000 + x) || !w.grid.buildable(x, y)) ok = false;
-    if (ok && g.gaps.every((q) => Math.max(Math.abs(q.x - t.x), Math.abs(q.y - t.y)) > 2)) return t;
+    if (ok && Math.max(Math.abs(g.door.x - t.x), Math.abs(g.door.y - t.y)) > 2) return t;
   }
   return null;
 }, g);
@@ -89,6 +81,8 @@ await page.keyboard.press('Space');
 await page.keyboard.press('q');
 p = await tileScreen(spot.x + 0.5, spot.y + 0.5);
 await page.mouse.move(p.x, p.y);
+await page.waitForTimeout(50);
+await shot('03-placement-preview');
 await page.mouse.click(p.x, p.y);
 await ff(10);
 s = await state();
@@ -104,9 +98,9 @@ await page.waitForTimeout(2500);
 const audio = await page.evaluate(() => ({ state: window.__game.sfx.state(), played: window.__game.sfx.played }));
 check('synth audio runs and voices live events', audio.state === 'running' && audio.played > played0, JSON.stringify(audio));
 
-// --- shift-queue walls on gaps (continuous placement)
+// --- shift-queue walls in the room (continuous placement)
 await page.evaluate(() => window.__debug.addAmber(500));
-const gaps = g.gaps.slice(0, 3);
+const gaps = await page.evaluate((g) => { const w = window.__debug.world(); return g.interior.filter((t) => w.grid.buildable(t.x, t.y) && t.y === g.cy).slice(0, 3); }, g);
 await page.keyboard.down('Shift');
 await page.keyboard.press('w');
 for (const t of gaps) {
@@ -280,12 +274,15 @@ check('victory when every hunter of the pack loses its last life', s.winner === 
 
 check('no console errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 // measure in live gameplay (a busy 10-minute base), not on an overlay or across blocking fast-forwards
-await page.goto(URL.replace('seed=1', 'seed=1000&dev=1&jump=10&route=turret'), { waitUntil: 'networkidle' });
-await page.waitForFunction(() => /已到/.test(document.getElementById('dev-status')?.textContent ?? ''), null, { timeout: 90000 });
-await page.waitForTimeout(1500);
+// on the real GPU when Chrome is installed: software canvas flushes land inside render() on busy maps (~50 ms)
+const gpu = await chromium.launch({ channel: 'chrome', args: ['--ignore-gpu-blocklist'] }).catch(() => null);
+const perf = await (gpu ?? browser).newPage({ viewport: { width: 1440, height: 900 } });
+await perf.goto(URL.replace('seed=1', 'seed=1000&dev=1&jump=10&route=turret'), { waitUntil: 'networkidle' });
+await perf.waitForFunction(() => /已到/.test(document.getElementById('dev-status')?.textContent ?? ''), null, { timeout: 90000 });
+await perf.waitForTimeout(1500);
 // headless fps swings with whatever else the machine is running, so gate on the game's own
 // per-frame cost (render + HUD + minimap JS) and only report fps for information
-const cost = await page.evaluate(async () => {
+const cost = await perf.evaluate(async () => {
   const g = window.__game;
   const t = { ms: 0, frames: 0 };
   const wrap = (obj, name) => { const f = obj[name].bind(obj); obj[name] = (...a) => { const s = performance.now(); const r = f(...a); t.ms += performance.now() - s; return r; }; };
@@ -294,7 +291,8 @@ const cost = await page.evaluate(async () => {
   await new Promise((r) => { const tick = () => { t.frames++; performance.now() - t0 < 2000 ? requestAnimationFrame(tick) : r(); }; requestAnimationFrame(tick); });
   return { msPerFrame: t.ms / t.frames, fps: t.frames / ((performance.now() - t0) / 1000) };
 });
-check('frame cost fits a 60 fps budget', cost.msPerFrame < 8, `${cost.msPerFrame.toFixed(2)} ms/frame (headless fps ${cost.fps.toFixed(1)}, machine-dependent)`);
+check('frame cost fits a 60 fps budget', cost.msPerFrame < 8, `${cost.msPerFrame.toFixed(2)} ms/frame (${gpu ? 'Chrome + GPU' : 'software'}, ${cost.fps.toFixed(1)} fps, machine-dependent)`);
+await gpu?.close();
 await browser.close();
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

@@ -50,35 +50,22 @@ await wait(500);
 check('simple controls are the default and hide the command card', !(await page.isVisible('#card')) && (await page.isVisible('#minimap')));
 await shot('01-start');
 
-await ff(7); // past the head start: the AI wardens have claimed their rooms
 // walking: tap open ground outside any clearing
 const s0 = await state();
 await tap(48, 53);
 let s = await state();
 check('tapping open ground walks there, no menu', s.unit.orders === 1 && !(await menuOpen()));
 
-// settle by tapping the nearest free clearing
-const g = s0.groves.filter((g) => g.claimedBy === -1).sort((a, b) => Math.hypot(a.cx * 32 - s0.unit.x, a.cy * 32 - s0.unit.y) - Math.hypot(b.cx * 32 - s0.unit.x, b.cy * 32 - s0.unit.y))[0];
-const before = (await state()).camera;
-const sign = await ev((c) => window.__debug.settleSigns().find((o) => o.cx === c.cx && o.cy === c.cy), g);
-const signs = await ev(() => window.__debug.settleSigns());
-check('every free room shows a sign on screen', signs.length >= 5 && signs.every((o) => o.x > 0 && o.y > 46 && o.x < 1440 && o.y < 900), `${signs.length} signs`);
-await page.mouse.click(sign.x, sign.y);
-await wait(120);
-const after = (await state()).camera;
-check('tapping its sign moves the view there and offers to settle', (await entry('tap:settle').isVisible()) && (before.x !== after.x || before.y !== after.y));
-await page.keyboard.press('Escape');
-await centre(g.cx, g.cy);
+// walking into the nearest free room takes it
+const labels = await ev(() => window.__debug.roomLabels());
+check('free rooms in view show how big they are', labels.length >= 1 && labels.every((o) => o.x > 0 && o.y > 0 && o.x < 1440 && o.y < 900), `${labels.length} labels`);
+const g = labels.map((l) => s0.groves.find((o) => o.cx === l.cx && o.cy === l.cy)).sort((a, b) => Math.hypot(a.cx * 32 - s0.unit.x, a.cy * 32 - s0.unit.y) - Math.hypot(b.cx * 32 - s0.unit.x, b.cy * 32 - s0.unit.y))[0];
 await tap(g.cx, g.cy);
-await shot('02a-tap');
-check('tapping a free clearing offers to settle', await entry('tap:settle').isVisible());
-await entry('tap:settle').hover();
-await wait(80);
-await shot('02-settle');
-await entry('tap:settle').click();
+await shot('02-walk-in');
+check('tapping a room walks there and opens no menu', !(await menuOpen()) && (await state()).unit.orders === 1 && !(await mine('shelter')).length);
 await finishJobs();
 const shelter = (await mine('shelter'))[0];
-check('one tap builds the shelter', !!shelter && !shelter.constructing);
+check('walking in takes the room, shelter included', !!shelter && !shelter.constructing);
 await wait(500);
 await shot('02b-room');
 const cam = (await state()).camera;
@@ -122,19 +109,15 @@ await page.mouse.click(1425, 480); // the forest beside the room: closes the men
 await wait(120);
 check('tapping away closes the menu without walking off', !(await menuOpen()) && !(await state()).unit.orders);
 
-// seal every gap with one tap
+// one tap on the doorway puts the gate up
 await ev(() => window.__debug.addAmber(600));
 await centre(g.cx, g.cy);
-await tap(g.gaps[0].x, g.gaps[0].y);
-await shot('04-gap-menu');
-await entry('tap:seal').click();
+await shot('04-door');
+await tap(g.door.x, g.door.y);
+check('tapping the doorway orders the gate, no menu', (await state()).unit.orders === 1 && !(await menuOpen()));
 await finishJobs();
-const occ = await ev((c) => {
-  const w = window.__debug.world();
-  const gr = w.groves.find((o) => o.cx === c.cx && o.cy === c.cy);
-  return { closed: gr.gaps.filter((q) => w.grid.occ[w.grid.idx(q.x, q.y)]).length, all: gr.gaps.length };
-}, g);
-check('one tap seals the whole clearing with a gate', occ.closed === occ.all && (await mine('gate')).length >= 1, `${occ.closed}/${occ.all}`);
+const gates = (await mine('gate')).filter((b) => !b.constructing);
+check('one gate closes the room', gates.length === 1 && gates[0].tx === g.door.x && gates[0].ty === g.door.y);
 
 // tower, upgrade, upgrade all
 await centre(g.cx, g.cy);
@@ -156,14 +139,35 @@ await wait(150);
 const up = await ev((id) => !!window.__debug.world().buildings.get(id).upgrading, h.id);
 check('tapping a building upgrades it', up && (await menuOpen()));
 await page.keyboard.press('Escape');
-const wall = (await mine('wall')).at(-1);
-await centre(wall.tx, wall.ty);
-await tapBuilding(wall.id);
-await entry('tap:upgradeAll').click();
-await wait(150);
-const ups = await ev(() => [...window.__debug.world().buildings.values()].filter((b) => b.owner === 0 && b.btype === 'wall' && b.upgrading).length);
-check('upgrade-all upgrades every wall', ups === (await mine('wall')).length, `${ups}`);
+await centre(g.door.x, g.door.y);
+await tapBuilding(gates[0].id);
+check('tapping the gate offers its upgrade', (await entry('upgrade').isVisible()));
 await page.keyboard.press('Escape');
+await ev(() => window.__debug.addAmber(900));
+await centre(g.cx, g.cy);
+const h2 = (await mine('harvester'))[1];
+await ff(12); // the first upgrade finishes
+await tapBuilding(h2.id);
+const same = await ev((id) => { const w = window.__debug.world(); const b = w.buildings.get(id); return [...w.buildings.values()].filter((o) => o.owner === 0 && o.btype === 'harvester' && o.level === b.level).length; }, h2.id);
+check('upgrade-all only appears for several equal buildings', (await entry('tap:upgradeAll').count()) === (same > 1 ? 1 : 0), `${same} equal`);
+await page.keyboard.press('Escape');
+
+// direction keys walk; the view follows and jobs at home go on
+await page.click('#quickbar [data-tap="find"]').catch(() => {});
+for (const [key, axis, sign] of [['ArrowLeft', 'x', -1], ['ArrowRight', 'x', 1], ['w', 'y', -1], ['s', 'y', 1]]) {
+  await ev((c) => { const w = window.__debug.world(); const u = w.units.get(w.players[0].unitId); u.x = u.px = (c.cx + 0.5) * 32; u.y = u.py = (c.cy + 0.5) * 32; }, g);
+  const a = (await state()).unit;
+  await page.keyboard.down(key);
+  await wait(350);
+  await page.keyboard.up(key);
+  await wait(150);
+  const b = (await state()).unit;
+  await wait(200);
+  const c = (await state()).unit;
+  check(`holding ${key} walks, letting go stops`, (b[axis] - a[axis]) * sign > 8 && Math.hypot(c.x - b.x, c.y - b.y) < 2, `${(b[axis] - a[axis]).toFixed(0)}px`);
+}
+const view = await state();
+check('the view keeps up with the walker', Math.hypot(view.camera.x + 720 / view.camera.zoom - view.unit.x, view.camera.y + 450 / view.camera.zoom - view.unit.y) < 60);
 
 // drag pans and never counts as a tap
 await centre(48, 50); // away from the map edge, where the camera would clamp
@@ -185,11 +189,13 @@ await shot('06-home');
 await ev(() => {
   const w = window.__debug.world();
   w.players[0].labLevel = 3;
+  // this part is about the army buttons: a real level 1 gate falls to the pack around now
+  for (const b of w.buildings.values()) if (b.owner === 0 && b.btype === 'gate') b.hp = b.maxHp = 1e6;
   window.__debug.addAmber(5000);
 });
 await centre(g.cx, g.cy);
 let barracks = null;
-for (const q of g.gaps.length ? await ev((c) => window.__debug.world().groves.find((o) => o.cx === c.cx && o.cy === c.cy).cells, g) : []) {
+for (const q of await ev((c) => window.__debug.world().groves.find((o) => o.cx === c.cx && o.cy === c.cy).cells, g)) {
   const can = await ev(([x, y]) => { const w = window.__debug.world(); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) if (!w.grid.buildable(x + i, y + j)) return false; return true; }, [q.x, q.y]);
   if (!can) continue;
   await tap(q.x, q.y);
@@ -205,7 +211,7 @@ if (barracks) {
   await wait(100);
   await shot('07-barracks');
   await page.keyboard.press('Escape');
-  await ff(25);
+  await ff(11); // a ranger takes 10 s
   await wait(100);
   await page.click('#quickbar [data-tap="armyAttack"]');
   await wait(150);
@@ -232,6 +238,15 @@ const hx = await ev(() => { const w = window.__debug.world(); const u = w.units.
 await page.mouse.click(hx.x, hx.y);
 await wait(150);
 check('hunter walks on left tap and keeps the skill card', (await ev(() => { const w = window.__debug.world(); return w.units.get(w.players[4].unitId).orders[0]?.type; })) === 'move' && (await page.isVisible('#card')));
+const hk = () => ev(() => { const w = window.__debug.world(); const u = w.units.get(w.players[4].unitId); return { x: u.x, y: u.y }; });
+const h0 = await hk();
+await page.keyboard.down('ArrowRight');
+await page.keyboard.down('ArrowDown');
+await wait(500);
+await page.keyboard.up('ArrowRight');
+await page.keyboard.up('ArrowDown');
+const h1 = await hk();
+check('the hunter walks with the arrows too', Math.hypot(h1.x - h0.x, h1.y - h0.y) > 15, `${(h1.x - h0.x).toFixed(0)},${(h1.y - h0.y).toFixed(0)}`);
 await shot('08-hunter');
 
 check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));

@@ -17,6 +17,7 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
 const id = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1e9;
+const axis = (v: unknown): v is number => v === -1 || v === 0 || v === 1;
 const ids = (v: unknown): number[] | null => (Array.isArray(v) && v.length <= MAX_IDS && v.every(id) ? [...v] : null);
 const oneOf = <T extends string>(v: unknown, keys: readonly string[]): v is T => typeof v === 'string' && keys.includes(v);
 
@@ -52,6 +53,8 @@ export function sanitizeCommand(v: unknown): Command | null {
       const u = ids(v.unitIds);
       return u ? { t: 'stop', unitIds: u } : null;
     }
+    case 'steer':
+      return axis(v.x) && axis(v.y) ? { t: 'steer', x: v.x, y: v.y } : null;
     case 'upgrade':
     case 'demolish':
     case 'cancel': {

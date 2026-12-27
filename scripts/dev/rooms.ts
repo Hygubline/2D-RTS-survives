@@ -10,7 +10,7 @@ for (let s = 0; s < N; s++) {
 }
 console.log('rooms per map:', [...counts].sort((a, b) => a[0] - b[0]).map(([n, c]) => `${n} rooms ×${c}`).join(', '));
 const m = generateMap(Number(process.argv[2] ?? 3));
-console.log('free cells / doors:', m.groves.map((g) => `${roomCapacity(g)}/${g.doors}`).join('  '));
+console.log('free cells:', m.groves.map(roomCapacity).join('  '));
 const cells = new Set(m.groves.flatMap((g) => g.cells.map((c) => `${c.x},${c.y}`)));
-const gaps = new Set(m.groves.flatMap((g) => g.gaps.map((c) => `${c.x},${c.y}`)));
-for (let y = 0; y < m.grid.h; y++) console.log(Array.from({ length: m.grid.w }, (_, x) => (gaps.has(`${x},${y}`) ? 'D' : cells.has(`${x},${y}`) ? '[' : '.,:~#*'[m.grid.terrain[m.grid.idx(x, y)]] ?? '?')).join(''));
+const doors = new Set(m.groves.map((g) => `${g.door.x},${g.door.y}`));
+for (let y = 0; y < m.grid.h; y++) console.log(Array.from({ length: m.grid.w }, (_, x) => (doors.has(`${x},${y}`) ? 'D' : cells.has(`${x},${y}`) ? '[' : '.,:~#*'[m.grid.terrain[m.grid.idx(x, y)]] ?? '?')).join(''));

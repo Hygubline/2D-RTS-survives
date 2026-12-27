@@ -52,69 +52,64 @@ interface View {
   toScreen(x: number, y: number): { x: number; y: number };
 }
 
-export interface SettleSign {
+export interface RoomLabel {
   grove: Grove;
-  /** screen position of the sign's centre */
+  /** screen position of the label's centre */
   x: number;
   y: number;
 }
 
-const SIGN_W = 116;
-const SIGN_H = 46;
+const LABEL_W = 62;
+const LABEL_H = 28;
+/** keeps an edge label clear of the HUD cards */
+const EDGE_X = 48;
+const EDGE_TOP = 240;
+/** share of the height: below it sit the messages and the minimap */
+const EDGE_LOW = 0.62;
+
+const freeRooms = (w: World, me: number): Grove[] =>
+  w.players[me].faction !== 'survivor' || w.players[me].lives <= 0 || homeOf(w, me) ? [] : w.groves.filter((g) => isFreeGrove(w, g, me));
 
 /**
- * One sign per room a homeless player can still take. Rooms outside the view keep their sign at
- * the screen edge, so the choice is always visible; it stays clear of the note and the minimap.
+ * What a homeless player sees on the rooms still free: their size. Information only, a tap there
+ * walks like anywhere else. With no free room in view, the nearest one is hinted at the edge.
  */
-export function settleSigns(w: World, me: number, cam: View): SettleSign[] {
-  if (w.players[me].faction !== 'survivor' || w.players[me].lives <= 0 || homeOf(w, me)) return [];
+export function roomLabels(w: World, me: number, cam: View): RoomLabel[] {
+  const all = freeRooms(w, me).map((grove) => ({ grove, ...cam.toScreen(((grove.x0 + grove.x1 + 1) / 2) * TILE, ((grove.y0 + grove.y1 + 1) / 2) * TILE) }));
+  const seen = all.filter((s) => s.x > EDGE_X && s.x < cam.viewW - EDGE_X && s.y > 0 && s.y < cam.viewH);
+  if (seen.length || !all.length) return seen;
+  const away = (s: RoomLabel): number => Math.hypot(s.x - cam.viewW / 2, s.y - cam.viewH / 2);
+  const next = all.reduce((a, b) => (away(b) < away(a) ? b : a));
   const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
-  const out: SettleSign[] = [];
-  for (const g of w.groves) {
-    if (!isFreeGrove(w, g, me)) continue;
-    const p = cam.toScreen(((g.x0 + g.x1 + 1) / 2) * TILE, ((g.y0 + g.y1 + 1) / 2) * TILE);
-    const y = clamp(p.y, 112, cam.viewH - 40);
-    const left = y < 290 ? 360 : y > cam.viewH - 210 ? 270 : 70;
-    const sign = { grove: g, x: clamp(p.x, Math.min(left, cam.viewW - 70), cam.viewW - 70), y };
-    // signs pushed to the same edge spot stack up instead of covering each other
-    while (out.some((o) => Math.abs(o.x - sign.x) < SIGN_W && Math.abs(o.y - sign.y) < SIGN_H + 4)) sign.y += sign.y > cam.viewH / 2 ? -(SIGN_H + 6) : SIGN_H + 6;
-    out.push(sign);
-  }
-  return out;
-}
-
-export function settleSignAt(w: World, me: number, cam: View, sx: number, sy: number): Grove | null {
-  return settleSigns(w, me, cam).find((s) => Math.abs(s.x - sx) <= SIGN_W / 2 && Math.abs(s.y - sy) <= SIGN_H / 2)?.grove ?? null;
+  return [{ ...next, x: clamp(next.x, EDGE_X, cam.viewW - EDGE_X), y: clamp(next.y, Math.min(EDGE_TOP, cam.viewH / 2), cam.viewH * EDGE_LOW) }];
 }
 
 /** Above the fog (rooms are on the minimap anyway): the outline of every room still free. */
-export function drawFreeRooms(ctx: Ctx, w: World, view: ViewState, cam: View, time: number): void {
+export function drawFreeRooms(ctx: Ctx, w: World, view: ViewState, time: number): void {
   ctx.globalAlpha = 0.5 + Math.sin(time * 3) * 0.2;
   ctx.strokeStyle = '#ffd27a';
   ctx.lineWidth = 3;
   ctx.setLineDash([10, 8]);
-  for (const { grove: g } of settleSigns(w, view.localPlayer, cam)) ctx.strokeRect(g.x0 * TILE, g.y0 * TILE, (g.x1 - g.x0 + 1) * TILE, (g.y1 - g.y0 + 1) * TILE);
+  for (const g of freeRooms(w, view.localPlayer)) ctx.strokeRect(g.x0 * TILE, g.y0 * TILE, (g.x1 - g.x0 + 1) * TILE, (g.y1 - g.y0 + 1) * TILE);
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 }
 
-/** In screen space, over the vignette: what each free room offers. */
-export function drawSettleSigns(ctx: Ctx, w: World, view: ViewState, cam: View): void {
+/** In screen space, over the vignette: how many cells each free room has. */
+export function drawRoomLabels(ctx: Ctx, w: World, view: ViewState, cam: View): void {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const { grove: g, x, y } of settleSigns(w, view.localPlayer, cam)) {
+  ctx.font = '700 15px "Microsoft YaHei", sans-serif';
+  for (const { grove: g, x, y } of roomLabels(w, view.localPlayer, cam)) {
     ctx.fillStyle = tone('#fffaf0', PAPER);
     ctx.strokeStyle = tone('#3d2817', INK);
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.roundRect(x - SIGN_W / 2, y - SIGN_H / 2, SIGN_W, SIGN_H, 9);
+    ctx.roundRect(x - LABEL_W / 2, y - LABEL_H / 2, LABEL_W, LABEL_H, LABEL_H / 2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = tone('#3d2817', INK);
-    ctx.font = '700 17px "Microsoft YaHei", sans-serif';
-    ctx.fillText(`${roomCapacity(g)} 格 · ${g.doors} 门`, x, y - 8);
-    ctx.font = '600 12px "Microsoft YaHei", sans-serif';
-    ctx.fillText('点此安家', x, y + 12);
+    ctx.fillText(`${roomCapacity(g)} 格`, x, y + 1);
   }
   ctx.textBaseline = 'alphabetic';
 }

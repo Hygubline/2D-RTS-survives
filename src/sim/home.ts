@@ -56,8 +56,8 @@ export function freeBlocks(world: World, g: Grove, planned: ReadonlySet<number> 
   return out;
 }
 
-/** Does the aisle run left to right? Doors sit at its ends. */
-const isRow = (g: Grove): boolean => g.gaps[0].x < g.x0 || g.gaps[0].x > g.x1;
+/** Does the aisle run left to right? The door sits at one end. */
+const isRow = (g: Grove): boolean => g.door.x < g.x0 || g.door.x > g.x1;
 
 export function homeOf(world: World, me: number): Home | null {
   for (const b of world.buildings.values())
@@ -65,25 +65,23 @@ export function homeOf(world: World, me: number): Home | null {
   return null;
 }
 
-const has = (list: readonly Point[], x: number, y: number): boolean => list.some((p) => p.x === x && p.y === y);
+export const isDoor = (g: Grove | null, tx: number, ty: number): boolean => g?.door.x === tx && g.door.y === ty;
 
-export function isGap(home: Home, tx: number, ty: number): boolean {
-  return !!home.grove && has(home.grove.gaps, tx, ty);
-}
+/** A tap on the hedge or path right outside the door means the door: one tile is a small target. */
+export const nearDoor = (g: Grove, tx: number, ty: number): boolean => !inRoom(g, tx, ty) && Math.max(Math.abs(g.door.x - tx), Math.abs(g.door.y - ty)) <= 1;
 
 export function inHome(home: Home, tx: number, ty: number): boolean {
-  if (home.grove) return has(home.grove.interior, tx, ty) || has(home.grove.gaps, tx, ty);
+  if (home.grove) return inRoom(home.grove, tx, ty) || isDoor(home.grove, tx, ty);
   return Math.hypot(home.shelter.tx + 1 - tx, home.shelter.ty + 1 - ty) <= OPEN_HOME_RADIUS;
 }
 
-/** The clearing whose floor or gap contains this tile. */
+/** The room whose floor or door contains this tile. */
 export function groveAt(world: World, tx: number, ty: number): Grove | null {
-  return world.groves.find((g) => has(g.interior, tx, ty) || has(g.gaps, tx, ty)) ?? null;
+  return world.groves.find((g) => inRoom(g, tx, ty) || isDoor(g, tx, ty)) ?? null;
 }
 
-/** Free = no other warden has claimed it or built inside it. */
+/** Free = no other warden has anything standing in it. Being on the way there does not count. */
 export function isFreeGrove(world: World, g: Grove, me: number): boolean {
-  if (g.claimedBy !== -1 && g.claimedBy !== me) return false;
   for (const b of world.buildings.values()) {
     if (b.owner === me) continue;
     const c = buildingCenter(b);
@@ -92,13 +90,13 @@ export function isFreeGrove(world: World, g: Grove, me: number): boolean {
   return true;
 }
 
-/** Best place for the shelter: the free block farthest from the doors. */
+/** Best place for the shelter: the free block farthest from the door. */
 export function shelterSpot(world: World, g: Grove): Point | null {
   let best: Point | null = null;
   let bd = -Infinity;
   for (const { anchor } of freeBlocks(world, g)) {
     if (!canPlace(world, 'shelter', anchor.x, anchor.y)) continue;
-    const d = Math.min(...g.gaps.map((t) => Math.hypot(t.x - anchor.x - 1, t.y - anchor.y - 1)));
+    const d = Math.hypot(g.door.x - anchor.x - 1, g.door.y - anchor.y - 1);
     if (d > bd) {
       best = anchor;
       bd = d;
@@ -114,15 +112,6 @@ export function shelterSpot(world: World, g: Grove): Point | null {
 export function ownRoomOf(world: World, owner: number, b: { tx: number; ty: number }): Grove | null {
   const g = homeOf(world, owner)?.grove;
   return g && inRoom(g, b.tx, b.ty, 1) ? g : null;
-}
-
-/** Closest clearing the player could still settle, with few gaps preferred. */
-export function suggestGrove(world: World, me: number, from: Point): Grove | null {
-  const GAP_WEIGHT = 2.5; // tiles of extra walking one less gap tile is worth
-  const score = (g: Grove): number => Math.hypot(g.cx - from.x / TILE, g.cy - from.y / TILE) + g.gaps.length * GAP_WEIGHT;
-  return world.groves
-    .filter((g) => isFreeGrove(world, g, me) && shelterSpot(world, g))
-    .reduce<Grove | null>((best, g) => (!best || score(g) < score(best) ? g : best), null);
 }
 
 /** Tiles already promised to build orders the warden has not started yet. */
@@ -149,7 +138,7 @@ export function anchorFor(world: World, home: Home | null, btype: BuildingType, 
     for (let y = ay; y < ay + size; y++)
       for (let x = ax; x < ax + size; x++) {
         if (planned.has(world.grid.idx(x, y))) return false;
-        if (!sealing && home && isGap(home, x, y)) return false; // keep the doorway for walls
+        if (!sealing && home && isDoor(home.grove, x, y)) return false; // keep the doorway for the gate
       }
     return true;
   };
@@ -169,96 +158,11 @@ function cellAnchor(world: World, g: Grove, btype: BuildingType, tx: number, ty:
   return at && canPlace(world, btype, at.x, at.y) ? at : null;
 }
 
-export interface SealStep {
-  btype: 'wall' | 'gate';
-  x: number;
-  y: number;
+/** The door tile while it still needs a gate; null once something stands there or is on order. */
+export function openDoor(world: World, home: Home, planned: ReadonlySet<number>): Point | null {
+  const d = home.grove?.door;
+  return d && !planned.has(world.grid.idx(d.x, d.y)) && canPlace(world, 'gate', d.x, d.y) ? d : null;
 }
-
-/**
- * Gap tiles that should become gates: the ones on the way from the shelter to the plaza that crosses
- * the fewest gaps. Usually one; two where the gap is two tiles deep. Empty when a gate already works.
- */
-function doorTiles(world: World, home: Home, gaps: readonly Point[]): Set<number> {
-  const { grid, plaza } = world;
-  const gapSet = new Set(gaps.map((t) => grid.idx(t.x, t.y)));
-  const from = new Map<number, number>();
-  const { tx, ty, size } = home.shelter;
-  let layer: number[] = [];
-  for (let y = ty - 1; y <= ty + size; y++)
-    for (let x = tx - 1; x <= tx + size; x++)
-      if (grid.passable(x, y, 'survivor') && !gapSet.has(grid.idx(x, y))) {
-        layer.push(grid.idx(x, y));
-        from.set(grid.idx(x, y), -1);
-      }
-  const goal = grid.idx(plaza.x, plaza.y);
-  // each layer floods everything reachable through the same number of gap tiles
-  while (layer.length && !from.has(goal)) {
-    const next: number[] = [];
-    for (let k = 0; k < layer.length; k++) {
-      const i = layer[k];
-      const x = i % grid.w;
-      const y = (i - x) / grid.w;
-      for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
-        if (!grid.passable(nx, ny, 'survivor')) continue;
-        const j = grid.idx(nx, ny);
-        if (from.has(j)) continue;
-        from.set(j, i);
-        (gapSet.has(j) ? next : layer).push(j);
-      }
-    }
-    layer = next;
-  }
-  const doors = new Set<number>();
-  if (from.has(goal)) for (let i = goal; i !== -1; i = from.get(i)!) if (gapSet.has(i)) doors.add(i);
-  return doors;
-}
-
-/** Gap tiles grouped into separate openings (8-connected). */
-function openings(tiles: readonly Point[]): Point[][] {
-  const left = [...tiles];
-  const out: Point[][] = [];
-  while (left.length) {
-    const group = [left.pop()!];
-    for (let k = 0; k < group.length; k++)
-      for (let i = left.length - 1; i >= 0; i--)
-        if (Math.max(Math.abs(left[i].x - group[k].x), Math.abs(left[i].y - group[k].y)) <= 1) group.push(...left.splice(i, 1));
-    out.push(group);
-  }
-  return out;
-}
-
-/**
- * Everything still needed to close the home clearing: walls plus a usable gate. Openings are done
- * nearest first; inside one, the outer tiles come first so the warden never walls off its own work.
- */
-export function sealPlan(world: World, home: Home, from: Point, planned: ReadonlySet<number>): SealStep[] {
-  const g = home.grove;
-  if (!g) return [];
-  const { grid } = world;
-  const open = g.gaps.filter((t) => !planned.has(grid.idx(t.x, t.y)) && canPlace(world, 'wall', t.x, t.y));
-  if (!open.length) return [];
-  // a gate that is already queued counts as the door
-  const doors = [...planned].some((i) => g.gaps.some((t) => grid.idx(t.x, t.y) === i)) ? new Set<number>() : doorTiles(world, home, open);
-  // of two door tiles above each other the front one becomes the gate, where it is easy to see and tap
-  for (const t of open) {
-    const here = grid.idx(t.x, t.y);
-    const front = grid.idx(t.x, t.y + 1);
-    if (doors.has(here) && !doors.has(front) && has(open, t.x, t.y + 1)) {
-      doors.delete(here);
-      doors.add(front);
-    }
-  }
-  const toWarden = (t: Point): number => Math.hypot(t.x - from.x / TILE, t.y - from.y / TILE);
-  const outward = (t: Point): number => Math.hypot(t.x - g.cx, t.y - g.cy);
-  return openings(open)
-    .map((tiles) => ({ tiles, d: Math.min(...tiles.map(toWarden)) }))
-    .sort((a, b) => a.d - b.d)
-    .flatMap(({ tiles }) => [...tiles].sort((a, b) => outward(b) - outward(a)))
-    .map((t) => ({ btype: doors.has(grid.idx(t.x, t.y)) ? 'gate' : 'wall', x: t.x, y: t.y }));
-}
-
-export const sealCost = (steps: readonly SealStep[]): number => steps.reduce((s, t) => s + BUILDINGS[t.btype].levels[0].cost, 0);
 
 /** Living body of a player, if any. */
 export function bodyOf(world: World, p: Player): Unit | undefined {

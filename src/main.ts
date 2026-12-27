@@ -24,17 +24,18 @@ window.__debug = game.debugApi();
 const HELP_SIMPLE = `
 <div class="help-grid">
   <div><h3>怎么玩</h3>
-    <p><b>挑房间安家</b>：点标着“点此安家”的房间。格子多的能盖得多，门少的更好守</p>
+    <p><b>选房间</b>：点地面走路，走进哪间空房，哪间就归你。格子越多能盖得越多</p>
     <p><b>点房里的空格</b>：选一个就盖，一格一座，人不用跑</p>
     <p><b>点自己的建筑</b>：升级、修理、拆除、招兵</p>
-    <p><b>点闪烁的门口</b>：一键封门</p>
+    <p><b>点闪烁的门口</b>：装上林门，整间房就封好了</p>
     <p><b>点屋外</b>：可以派守夜人出门；<b>点噬林魔</b>：攻击它</p>
+    <p><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 或 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>：直接走路</p>
     <p><b>拖动</b>看地图，<kbd>滚轮</kbd> 缩放，<kbd>空格</kbd> 回到守夜人</p>
   </div>
   <div><h3>记住这几件事</h3>
     <p>琥珀自动进账，琥珀泉等级越高进得越快。</p>
     <p>建筑上冒出箭头，就是现在升得起。</p>
-    <p>墙和门拖住噬林魔，塔在后面打它。两样都要跟着升级。</p>
+    <p>门拖住噬林魔，塔在后面打它。两样都要跟着升级。</p>
     <p>点了很多格子也没关系，守夜人会排队一个个盖。</p>
     <p>家被攻破就赶紧走，换一间空房重新来。</p>
   </div>
@@ -52,7 +53,7 @@ const HELP_CLASSIC = `
     <p><kbd>左键</kbd> 选择 / 拖拽框选　<kbd>双击</kbd> 选择屏幕内同类建筑</p>
     <p><kbd>右键</kbd> 移动 · 攻击噬林魔 · 修理受损建筑</p>
     <p><kbd>Shift</kbd>+指令 加入队列；放置建筑时按住 Shift 连续建造</p>
-    <p>壁垒/林门可<b>按住左键拖拽</b>一次画出整段</p>
+    <p>走进一间空房它就归你；每间房只有一个门，一扇林门就能封住</p>
     <p><kbd>空格</kbd> 定位守夜人　<kbd>Y</kbd> 镜头跟随开关　<kbd>H</kbd> 庇护所　<kbd>Backspace</kbd> 跳到遇袭处</p>
     <p><kbd>Ctrl+数字</kbd> 编队　<kbd>滚轮</kbd> 缩放　<kbd>P</kbd> 暂停　<kbd>M</kbd> 音效开关</p>
   </div>
@@ -66,7 +67,7 @@ const HELP_CLASSIC = `
   <div><h3>求生法则</h3>
     <p>琥珀泉等级越高收入呈指数增长，但每次升级都要承担被打断的风险。</p>
     <p>壁垒的本质是买时间；壁垒后的塔在噬林魔破墙时持续输出。</p>
-    <p>噬林魔打建筑、杀守夜人都会变强。基地被破就撤退，去空房间重建。</p>
+    <p>噬林魔打建筑、杀守夜人都会变强。基地被破就撤退，走进空房间重建。</p>
     <p>塔每到特定等级会<b>质变</b>（连弩、冰封、灼魂、陨火……）。后期招募军团主动出击。</p>
     <p>${fmtClock(PHASES.altarUnlockAt)} 可建破晓祭坛，守住 ${ALTAR.charge} 秒即胜；${fmtClock(PHASES.bloodMoonAt)} 血月升起，双方不再复活。坚守 ${MATCH.surviveSeconds / 60} 分钟、或把两头噬林魔各击倒 ${MATCH.hunterLives} 次亦可获胜。</p>
   </div>
@@ -81,7 +82,7 @@ function flipControls(btn: HTMLElement): void {
   btn.textContent = controlsLabel();
 }
 const ARC = [
-  { n: '壹', name: '逃亡', time: `0:00 – ${fmtClock(PHASES.midAt)}`, text: '寻一间林间空房，在噬林魔苏醒前封墙、种下琥珀泉。' },
+  { n: '壹', name: '逃亡', time: `0:00 – ${fmtClock(PHASES.midAt)}`, text: '寻一间林间空房，在噬林魔苏醒前装好林门、种下琥珀泉。' },
   { n: '贰', name: '坚守', time: `${fmtClock(PHASES.midAt)} – ${fmtClock(PHASES.lateAt)}`, text: '经济指数成长，塔在特定等级质变；破墙就撤，换地重建。' },
   { n: '叁', name: '反攻', time: `${fmtClock(PHASES.lateAt)} 之后`, text: '兵营出兵、点亮破晓祭坛，在血月之下终结噬林魔。' },
 ];

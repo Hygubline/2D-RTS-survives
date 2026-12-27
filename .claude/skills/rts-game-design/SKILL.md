@@ -28,7 +28,7 @@ Classic scheme (`?controls=classic` or the menu toggle):
 | Drag while placing wall/gate | paint a 4-connected line, queued nearest-end first |
 | H / Backspace | jump to own shelter / to last attack alert |
 | Queued build without amber | warden waits on site up to `SURVIVOR.buildWaitForAmber` s (never silently dropped) |
-| Open gap tiles | pulsing dashed highlight for own clearing, and all clearings while placing walls |
+| Open doorway | pulsing dashed highlight for the own room (one door, one tile), and all rooms while placing walls |
 | Wheel / edge / arrows / MMB-drag | zoom / pan; minimap click = jump, minimap RMB = move order |
 | Esc | cancel placement/targeting |
 Perf rule: no per-frame `createRadialGradient` — use cached sprites (`glow()`), cached vignette, viewport-clipped fog, and a pre-rendered title/end backdrop. Skip world rendering while an opaque scenic overlay covers it; no `backdrop-filter` over animated canvases. Gate perf on the game's own frame cost (render + HUD + minimap JS < 8 ms) — headless fps swings with machine load.
@@ -52,7 +52,7 @@ Feedback requirement: click marker and UI response in the same frame as input; s
 
 ## 6. AI design
 - Hunter: AWAKEN → HUNT (utility scoring) / BREACH / RETREAT (<22 % hp) ; shops by situational weights; limited vision + periodic scent reveal.
-- Warden AI: claim grove → shelter → seal gaps (1 gate + walls) → demand-driven loop (defense deficit vs ROI) → flee & rebuild when breached.
+- Warden AI: walk into a free room (`sim/claim.ts`: entering takes it, shelter included) → tap → the room's one gate → demand-driven loop (defense deficit vs ROI) → flee & rebuild when breached.
 
 ## 6b. Late game (src/config/lategame.ts)
 - Arc (15-minute tempo): escape (0–3:30) → hold (3:30–7) → counter-attack (7–12, altar from 10:00) → Blood Moon showdown (12–15, no respawns). Phase times live only in `PHASES`; UI text must read them, never hardcode clock times. Never lengthen the game with raw hp/dmg inflation — use phases, perks, army, skills, evolution.

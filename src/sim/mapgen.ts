@@ -35,13 +35,14 @@ interface Room {
   c: Point;
   rect: Rect;
   cells: Point[];
-  /** gap tiles of each door, and the point where its road starts */
-  doors: { tiles: Point[]; road: Point }[];
+  door: Point;
+  /** where the road to the plaza starts, just outside the hedge */
+  road: Point;
 }
 
 /**
  * Lay a plan out around an aisle tile. Built along x, then flipped or turned:
- * `along` is the direction from the room's centre to its first door.
+ * `along` is the direction from the room's centre to its door.
  */
 function layRoom(plan: RoomPlan, c: Point, along: Point, deepSide: 1 | -1): Room {
   const half = plan.cols; // half the length in tiles: cols * CELL / 2
@@ -63,15 +64,8 @@ function layRoom(plan: RoomPlan, c: Point, along: Point, deepSide: 1 | -1): Room
     for (let v = aisle1 + 1; v <= aisle1 + after; v += CELL) cells.push(at(u, v));
   }
   const dir = along.x + along.y;
-  const ends = plan.doors === 2 ? [dir, -dir] : [dir];
-  const doors = ends.map((d, i) => {
-    const first = d > 0 ? half : -half - 1;
-    const tiles: Point[] = [];
-    // the second one is a side door, a single tile wide
-    for (let v = i === 0 ? aisle0 : aisle1; v <= aisle1; v++) tiles.push(at(first, v));
-    return { tiles, road: at(first + d * (ROOM_LAYOUT.hedge + 1), 0) };
-  });
-  return { c, rect: { x0: a.x, y0: a.y, x1: b.x, y1: b.y }, cells, doors };
+  const first = dir > 0 ? half : -half - 1;
+  return { c, rect: { x0: a.x, y0: a.y, x1: b.x, y1: b.y }, cells, door: at(first, 0), road: at(first + dir * (ROOM_LAYOUT.hedge + 1), 0) };
 }
 
 function placeRooms(g: Grid, rng: Rng, plaza: Point, lair: Point): Room[] {
@@ -82,7 +76,7 @@ function placeRooms(g: Grid, rng: Rng, plaza: Point, lair: Point): Room[] {
   for (const plan of ROOM_PLANS)
     for (let tries = 0; tries < 600; tries++) {
       const c = { x: rng.int(11, g.w - 12), y: rng.int(11, g.h - 12) };
-      // the first door faces the plaza
+      // the door faces the plaza
       const dx = plaza.x - c.x;
       const dy = plaza.y - c.y;
       const along = Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) || 1 };
@@ -110,7 +104,7 @@ function clearAround(g: Grid, r: Rect): void {
   for (let y = o.y0; y <= o.y1; y++) for (let x = o.x0; x <= o.x1; x++) if (g.inBounds(x, y) && !g.terrainPassable(x, y)) g.terrain[g.idx(x, y)] = T_GRASS;
 }
 
-/** Hedge, doors and floor. Runs after the roads, so no road opens an extra hole. */
+/** Hedge, door and floor. Runs after the roads, so no road opens an extra hole. */
 function carveRoom(g: Grid, rng: Rng, room: Room, id: number, s: number): Grove {
   const { rect, c } = room;
   const o = grow(rect, ROOM_LAYOUT.hedge);
@@ -123,12 +117,10 @@ function carveRoom(g: Grid, rng: Rng, room: Room, id: number, s: number): Grove 
     }
   const cellTiles = new Set(room.cells.flatMap((p) => [g.idx(p.x, p.y), g.idx(p.x + 1, p.y), g.idx(p.x, p.y + 1), g.idx(p.x + 1, p.y + 1)]));
   for (const p of interior) if (!cellTiles.has(g.idx(p.x, p.y))) g.terrain[g.idx(p.x, p.y)] = T_DIRT;
-  for (const d of room.doors)
-    for (const t of d.tiles) {
-      const sx = t.x < rect.x0 ? -1 : t.x > rect.x1 ? 1 : 0;
-      const sy = t.y < rect.y0 ? -1 : t.y > rect.y1 ? 1 : 0;
-      for (let k = 0; k < ROOM_LAYOUT.hedge; k++) g.terrain[g.idx(t.x + sx * k, t.y + sy * k)] = T_DIRT;
-    }
+  const t = room.door;
+  const sx = t.x < rect.x0 ? -1 : t.x > rect.x1 ? 1 : 0;
+  const sy = t.y < rect.y0 ? -1 : t.y > rect.y1 ? 1 : 0;
+  for (let k = 0; k < ROOM_LAYOUT.hedge; k++) g.terrain[g.idx(t.x + sx * k, t.y + sy * k)] = T_DIRT;
   return {
     id,
     cx: c.x,
@@ -136,8 +128,7 @@ function carveRoom(g: Grid, rng: Rng, room: Room, id: number, s: number): Grove 
     r: Math.max(rect.x1 - rect.x0 + 1, rect.y1 - rect.y0 + 1) / 2,
     ...rect,
     cells: room.cells,
-    doors: room.doors.length,
-    gaps: room.doors.flatMap((d) => d.tiles),
+    door: room.door,
     interior,
     claimedBy: -1,
   };
@@ -219,7 +210,7 @@ export function generateMap(seed: number): MapData {
   const rooms = placeRooms(g, rng, plaza, lair);
   const centres = rooms.map((r) => r.c);
   for (const r of rooms) clearAround(g, r.rect);
-  for (const r of rooms) for (const d of r.doors.slice(0, 1)) carveRoad(g, rng, plaza, d.road, 3);
+  for (const r of rooms) carveRoad(g, rng, plaza, r.road, 3);
   carveRoad(g, rng, plaza, lair, 3);
   // a ring road so the hunter has multiple approaches
   for (let i = 0; i < centres.length; i++) {

@@ -3,8 +3,8 @@ import { T_TREE } from '../sim/grid';
 import type { Building, Unit, World } from '../sim/types';
 import type { Perspective } from './perspective';
 import { drawInkEyes, drawInkHunter } from './inkHunter';
-import { drawHearth, INK_ART, inkCel, inkLayer, LampLight, tint, tone } from './inkStyle';
-import { drawFreeRooms, drawRoomCells, drawSettleSigns, drawTapTile, drawUpgradeArrows } from './tapHints';
+import { INK, drawHearth, INK_ART, inkCel, inkLayer, LampLight, tint, tone } from './inkStyle';
+import { drawFreeRooms, drawRoomCells, drawRoomLabels, drawTapTile, drawUpgradeArrows } from './tapHints';
 import { buildingCenter, canPlace, unitStats } from '../sim/world';
 import { buildingSprite, drawScaffold, drawTurretHead, PAD, TOP } from './buildingSprites';
 import { drawInkProjectile } from './inkProjectile';
@@ -129,7 +129,6 @@ export class Renderer {
 
     this.drawLair(ctx);
     this.drawGroundMarks(ctx, view, alpha);
-    this.drawGapHints(ctx, view, vx0, vy0, vx1, vy1);
     drawRoomCells(ctx, w, view, vx0, vy0, vx1, vy1);
     if (view.simple) drawTapTile(ctx, view, this.time);
 
@@ -201,8 +200,10 @@ export class Renderer {
       ctx.drawImage(this.fogCanvas, fx0, fy0, fx1 - fx0, fy1 - fy0, fx0 * TILE, fy0 * TILE, (fx1 - fx0) * TILE, (fy1 - fy0) * TILE);
 
     this.drawBars(ctx, view, alpha);
+    // above the fog: the door is the first thing to close
+    this.drawDoorHints(ctx, view, vx0, vy0, vx1, vy1);
     if (view.simple) {
-      drawFreeRooms(ctx, w, view, cam, this.time);
+      drawFreeRooms(ctx, w, view, this.time);
       drawUpgradeArrows(ctx, w, view, this.time);
     }
     this.drawPlacement(ctx, view);
@@ -211,7 +212,7 @@ export class Renderer {
     // screen-space atmosphere
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawAtmosphere(ctx, cam);
-    if (view.simple) drawSettleSigns(ctx, w, view, cam);
+    if (view.simple) drawRoomLabels(ctx, w, view, cam);
     if (view.box) {
       const b = view.box;
       ctx.fillStyle = tone('rgba(120,230,140,0.08)', 'rgba(255,176,46,0.12)');
@@ -307,38 +308,45 @@ export class Renderer {
   }
 
 /**
-   * Highlights the open gap tiles of forest clearings — the tiles that must be walled to seal a base.
-   * Always shown for the clearing holding the local player's shelter; for every clearing while placing walls/gates.
+   * Highlights open doorways: the one tile a gate has to close.
+   * Always shown for the local player's own room; for every room while placing walls/gates.
    */
-  private drawGapHints(ctx: Ctx, view: ViewState, vx0: number, vy0: number, vx1: number, vy1: number): void {
+  private drawDoorHints(ctx: Ctx, view: ViewState, vx0: number, vy0: number, vx1: number, vy1: number): void {
     const w = this.world;
     const placingWall = view.placement && (view.placement.btype === 'wall' || view.placement.btype === 'gate');
     const home = homeOf(w, view.localPlayer)?.grove;
-    const pulse = 0.55 + Math.sin(this.time * 4) * 0.25;
+    const pulse = 0.75 + Math.sin(this.time * 4) * 0.25;
     for (const g of w.groves) {
       if (!placingWall && g !== home) continue;
       const cx = (g.cx + 0.5) * TILE;
       const cy = (g.cy + 0.5) * TILE;
       const R = (g.r + 3) * TILE;
       if (cx + R < vx0 || cx - R > vx1 || cy + R < vy0 || cy - R > vy1) continue;
-      for (const t of g.gaps) {
-        if (w.grid.occ[w.grid.idx(t.x, t.y)]) continue;
-        const x = t.x * TILE;
-        const y = t.y * TILE;
-        ctx.globalAlpha = pulse;
-        ctx.fillStyle = 'rgba(255,190,80,0.22)';
-        ctx.fillRect(x + 2, y + 2, TILE - 4, TILE - 4);
-        ctx.strokeStyle = '#ffc35a';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([5, 4]);
-        ctx.strokeRect(x + 3.5, y + 3.5, TILE - 7, TILE - 7);
-        ctx.setLineDash([]);
-        // small wall glyph
-        ctx.fillStyle = '#ffd27a';
-        ctx.fillRect(x + 10, y + 13, 12, 3);
-        ctx.fillRect(x + 10, y + 18, 12, 3);
-        ctx.globalAlpha = 1;
-      }
+      if (w.grid.occ[w.grid.idx(g.door.x, g.door.y)]) continue;
+      const grow = 4 + Math.sin(this.time * 4) * 3;
+      const x = g.door.x * TILE;
+      const y = g.door.y * TILE;
+      ctx.globalAlpha = pulse;
+      ctx.fillStyle = 'rgba(255,190,80,0.4)';
+      ctx.fillRect(x - grow, y - grow, TILE + grow * 2, TILE + grow * 2);
+      ctx.strokeStyle = '#ffc35a';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([7, 5]);
+      ctx.strokeRect(x - grow, y - grow, TILE + grow * 2, TILE + grow * 2);
+      ctx.setLineDash([]);
+      // a small arched door
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffd27a';
+      ctx.strokeStyle = tone('#3d2817', INK);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(x + 9, y + 25);
+      ctx.lineTo(x + 9, y + 14);
+      ctx.arc(x + 16, y + 14, 7, Math.PI, 0);
+      ctx.lineTo(x + 23, y + 25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
     }
   }
 
@@ -433,8 +441,8 @@ export class Renderer {
 /** Trees right below a room or a door are kept low, so they never hide a cell or a gate. */
   private hedgeScale(tx: number, ty: number): number {
     for (const g of this.world.groves) {
-      const door = g.gaps.find((t) => Math.abs(t.x - tx) <= 1 && ty > t.y && ty <= t.y + 2);
-      if (door) return ty === door.y + 1 ? 0.5 : 0.72;
+      const d = g.door;
+      if (Math.abs(d.x - tx) <= 1 && ty > d.y && ty <= d.y + 2) return ty === d.y + 1 ? 0.5 : 0.72;
       if (tx < g.x0 - 1 || tx > g.x1 + 1) continue;
       if (ty === g.y1 + 1) return 0.5;
       if (ty === g.y1 + 2) return 0.72;

@@ -75,16 +75,16 @@ describe('balance config', () => {
 });
 
 describe('map generation', () => {
-  it('produces groves whose gaps seal them off from the plaza', () => {
+  it('produces groves whose single door seals them off from the plaza', () => {
     for (const seed of [1, 2, 3]) {
       const m = generateMap(seed);
       expect(m.groves.length).toBeGreaterThanOrEqual(5);
       for (const gr of m.groves) {
         const g = m.grid;
-        for (const t of gr.gaps) g.setOcc(t.x, t.y, 1, 1, false);
+        g.setOcc(gr.door.x, gr.door.y, 1, 1, false);
         const r = findPath(g, gr.cx, gr.cy, { x0: m.plaza.x, y0: m.plaza.y, x1: m.plaza.x, y1: m.plaza.y }, passCost(g, 'hunter'));
         expect(r.reached).toBe(false);
-        for (const t of gr.gaps) g.setOcc(t.x, t.y, 1, 0, false);
+        g.setOcc(gr.door.x, gr.door.y, 1, 0, false);
       }
     }
   });

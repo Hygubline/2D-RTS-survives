@@ -12,6 +12,8 @@ import { armyCap, armyCount, checkBuild, checkUpgrade, hunterUnitOf, msg, remove
 export type Command =
   | { t: 'order'; unitIds: number[]; order: Order; queue: boolean }
   | { t: 'stop'; unitIds: number[] }
+  /** direction keys: walk that way until told otherwise; 0,0 stands still */
+  | { t: 'steer'; x: number; y: number }
   | { t: 'upgrade'; buildingIds: number[] }
   | { t: 'demolish'; buildingIds: number[] }
   | { t: 'cancel'; buildingIds: number[] }
@@ -71,6 +73,13 @@ export function applyCommand(world: World, playerId: number, cmd: Command): void
           u.path = [];
         }
       }
+      return;
+    }
+    case 'steer': {
+      const u = world.units.get(p.unitId);
+      if (!u?.alive) return;
+      u.steer = { x: Math.sign(cmd.x), y: Math.sign(cmd.y) };
+      u.pathGoalKey = ''; // jobs left over plan their way anew
       return;
     }
     case 'stop':
@@ -145,10 +154,13 @@ export function applyCommand(world: World, playerId: number, cmd: Command): void
         if (b && b.owner === playerId) b.rally = { x: cmd.x, y: cmd.y };
       }
       return;
-    case 'leave':
+    case 'leave': {
+      const u = world.units.get(p.unitId);
+      if (u) u.steer = { x: 0, y: 0 };
       p.isHuman = false;
       p.isAI = true;
       return;
+    }
     case 'skill': {
       const h = hunterUnitOf(world, playerId);
       if (!h) return;

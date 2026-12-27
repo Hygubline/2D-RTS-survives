@@ -3,10 +3,9 @@
  * Everything ends in the same Commands as the classic controls, so rules, AI and lockstep are untouched.
  */
 import { BUILDINGS, TILE, type BuildingType } from '../config/balance';
-import { settleSignAt } from '../render/tapHints';
-import type { Grove, Order, Unit } from '../sim/types';
+import type { Order, Unit } from '../sim/types';
 import { CELL } from '../config/rooms';
-import { anchorFor, bodyOf, groveAt, homeOf, plannedTiles, sealPlan, shelterSpot, suggestGrove } from '../sim/home';
+import { anchorFor, bodyOf, homeOf, openDoor, plannedTiles } from '../sim/home';
 import { buildingCenter } from '../sim/world';
 import type { CardButton } from './commands';
 import type { GameHost, Input } from './input';
@@ -30,7 +29,7 @@ export class SimpleControls {
     this.menu.onPick = (c) => this.pick(c);
     this.menu.onHover = (c, el) => this.hover(c, el);
     this.quick.addEventListener('click', (e) => this.act((e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.tap ?? ''));
-    // the objective note carries one-tap helpers ("pick a spot for me", "seal the gaps")
+    // the objective note carries one-tap helpers ("put the gate up")
     document.getElementById('objectives')!.addEventListener('click', (e) => this.act((e.target as HTMLElement).closest<HTMLElement>('button')?.dataset.tap ?? ''));
   }
 
@@ -63,8 +62,6 @@ export class SimpleControls {
     const w = this.g.cam.toWorld(sx, sy);
     const target = this.input.pick(sx, sy);
     if (this.input.isHunter()) return this.input.contextOrder(sx, sy, false);
-    const room = settleSignAt(this.g.world, this.me, this.g.cam, sx, sy);
-    if (room) return this.visit(room);
     const intent = resolveTap(this.g.world, this.me, target, Math.floor(w.x / TILE), Math.floor(w.y / TILE));
     const u = this.warden();
     switch (intent.do) {
@@ -73,6 +70,8 @@ export class SimpleControls {
         // tapping outside while a menu is open only closes that menu
         if (wasOpen && intent.menu.kind === 'outside') return;
         return this.show(intent.menu);
+      case 'gate':
+        return this.buildGate();
       case 'inspect':
         this.g.view.selection.add(intent.id);
         return;
@@ -90,16 +89,6 @@ export class SimpleControls {
         // tapping away from an open menu only closes it; it must not send the warden outside
         if (!wasOpen && u) this.walk(w.x, w.y);
     }
-  }
-
-  /** Tapping a room's sign looks at that room and offers to settle there. */
-  private visit(room: Grove): void {
-    const spot = shelterSpot(this.g.world, room);
-    if (!spot) return this.g.toast('这间房现在住不进去', 'warn');
-    if (!this.warden()) return this.g.toast('你的守夜人尚未复活', 'warn');
-    this.g.cam.follow = false;
-    this.g.cam.centerOn((room.cx + 0.5) * TILE, (room.cy + 0.5) * TILE);
-    this.show({ kind: 'settle', tx: room.cx, ty: room.cy, spot });
   }
 
   private show(m: MenuState): void {
@@ -161,8 +150,8 @@ export class SimpleControls {
     this.g.view.placement = null;
     this.g.showTip(c, el);
     if (!c || !m || !('tx' in m)) return;
-    const bt: BuildingType | null = c.action === 'tap:settle' ? 'shelter' : c.action.startsWith('build:') ? (c.action.slice(6) as BuildingType) : null;
-    const at = m.kind === 'settle' && bt ? m.spot : bt ? this.anchor(bt, m.tx, m.ty) : null;
+    const bt: BuildingType | null = c.action.startsWith('build:') ? (c.action.slice(6) as BuildingType) : null;
+    const at = bt ? this.anchor(bt, m.tx, m.ty) : null;
     if (bt && at) this.g.view.placement = { btype: bt, tx: at.x, ty: at.y };
   }
 
@@ -203,8 +192,7 @@ export class SimpleControls {
       if (b) this.g.issue({ t: 'upgrade', buildingIds: upgradeGroup(this.g.world, b).map((o) => o.id) });
       return;
     }
-    if (what === 'settle') this.settle(m?.kind === 'settle' ? m.spot : null);
-    else if (what === 'seal') this.seal();
+    if (what === 'gate') this.buildGate();
     else if (what === 'repairAll') damagedOwn(this.g.world, this.me).forEach((b) => this.order({ type: 'repair', targetId: b.id }, buildingCenter(b).x, buildingCenter(b).y, GOLD));
     else if (what === 'walk' && m && 'tx' in m) this.walk((m.tx + 0.5) * TILE, (m.ty + 0.5) * TILE);
     else if (what === 'find') this.input.focusOwn();
@@ -214,33 +202,14 @@ export class SimpleControls {
     this.close();
   }
 
-  private settle(spot: { x: number; y: number } | null): void {
-    const u = this.warden();
-    if (!u) return this.g.toast('你的守夜人尚未复活', 'warn');
-    const g = spot ? null : suggestGrove(this.g.world, this.me, u);
-    const at = spot ?? (g && shelterSpot(this.g.world, g));
-    if (!at) return this.g.toast('没有空房间了，点一块开阔的地面安家', 'warn');
-    this.g.issue({ t: 'order', unitIds: [u.id], order: { type: 'build', btype: 'shelter', tx: at.x, ty: at.y }, queue: false });
-    // then stand in the aisle: from there everything in the room is within reach
-    const room = groveAt(this.g.world, at.x, at.y);
-    if (room) this.g.issue({ t: 'order', unitIds: [u.id], order: { type: 'move', x: (room.cx + 0.5) * TILE, y: (room.cy + 0.5) * TILE }, queue: true });
-    this.mark((at.x + 1.5) * TILE, (at.y + 1.5) * TILE, GREEN);
-    this.g.toast('守夜人正赶去安家', 'good');
-  }
-
-  private seal(): void {
+  /** One gate closes the room. */
+  private buildGate(): void {
     const u = this.warden();
     const home = homeOf(this.g.world, this.me);
-    if (!u || !home) return this.g.toast(u ? '先安个家' : '你的守夜人尚未复活', 'warn');
-    const steps = sealPlan(this.g.world, home, u, plannedTiles(this.g.world, u));
-    if (!steps.length) return this.g.toast('门口已经封好，或正在施工', 'info');
-    let queue = this.busy(u);
-    for (const s of steps) {
-      this.g.issue({ t: 'order', unitIds: [u.id], order: { type: 'build', btype: s.btype, tx: s.x, ty: s.y }, queue });
-      this.mark((s.x + 0.5) * TILE, (s.y + 0.5) * TILE, GREEN);
-      queue = true;
-    }
-    this.lastJobTick = this.g.world.tick;
+    if (!u || !home) return this.g.toast(u ? '先走进一间空房' : '你的守夜人尚未复活', 'warn');
+    const at = openDoor(this.g.world, home, plannedTiles(this.g.world, u));
+    if (!at) return this.g.toast('门已经在建了，或者门口被挡住了', 'info');
+    this.build('gate', at.x, at.y);
   }
 
   private build(bt: BuildingType, tx: number, ty: number): void {

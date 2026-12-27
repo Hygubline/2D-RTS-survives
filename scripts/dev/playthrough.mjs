@@ -11,17 +11,16 @@ const tileScreen = (x, y) => page.evaluate(([x, y]) => window.__debug.tileToScre
 const wait = (ms) => page.waitForTimeout(ms);
 const msgs = () => page.$$eval('#msgs .msg', (els) => els.map((e) => e.textContent));
 
-await page.goto('http://localhost:5199/?controls=classic&seed=2024', { waitUntil: 'networkidle' });
+await page.goto((process.env.BASE ?? 'http://localhost:5199/') + '?controls=classic&seed=2024', { waitUntil: 'networkidle' });
 await page.click('#btn-start');
 await page.evaluate(() => window.__debug.setSpeed(3));
 
-// pick nearest free grove from the minimap's gold circles; travel with minimap right-click
+// pick nearest free room from the minimap's gold frames; travel with minimap right-click
 await page.keyboard.press('Space');
 const g = await page.evaluate(() => {
   const w = window.__debug.world();
   const u = w.units.get(w.players[0].unitId);
   const free = w.groves.filter((g) => g.claimedBy === -1).sort((a, b) => Math.hypot(a.cx * 32 - u.x, a.cy * 32 - u.y) - Math.hypot(b.cx * 32 - u.x, b.cy * 32 - u.y));
-  free[0].claimedBy = 0;
   return free[0];
 });
 const mm = await page.evaluate(() => document.getElementById('minimap').getBoundingClientRect().toJSON());
@@ -30,12 +29,8 @@ await page.mouse.click(mm.x + ((g.cx + 0.5) / 96) * mm.width, mm.y + ((g.cy + 0.
 for (let i = 0; i < 40 && (await st()).unit.orders > 0; i++) await wait(250);
 await shot('01-arrived');
 
-// shelter + two harvesters (Shift continuous)
-await page.keyboard.press('z');
-let p = await tileScreen(g.cx, g.cy);
-await page.mouse.move(p.x, p.y);
-await page.mouse.click(p.x, p.y);
-await wait(1500);
+// the room is ours now: two harvesters (Shift continuous)
+let p;
 const spots = await page.evaluate((g) => {
   const w = window.__debug.world();
   const inside = new Set(g.interior.map((t) => t.y * 1000 + t.x));
@@ -45,7 +40,7 @@ const spots = await page.evaluate((g) => {
     let ok = true;
     for (let y = t.y; y < t.y + 2; y++) for (let x = t.x; x < t.x + 2; x++) if (!inside.has(y * 1000 + x) || !w.grid.buildable(x, y) || used.has(y * 1000 + x)) ok = false;
     if (Math.abs(t.x - g.cx) < 3 && Math.abs(t.y - g.cy) < 3) ok = false;
-    if (ok && g.gaps.every((q) => Math.max(Math.abs(q.x - t.x), Math.abs(q.y - t.y)) > 2)) {
+    if (ok && Math.max(Math.abs(g.door.x - t.x), Math.abs(g.door.y - t.y)) > 2) {
       res.push(t);
       for (let y = t.y - 1; y < t.y + 3; y++) for (let x = t.x - 1; x < t.x + 3; x++) used.add(y * 1000 + x);
     }
@@ -62,41 +57,18 @@ for (const s of spots) {
 }
 await page.keyboard.up('Shift');
 await wait(2500);
-await shot('02-gap-hints');
+await shot('02-door-hint');
 
-// group gap tiles into clusters, drag-paint each cluster as one wall line
-const clusters = [];
-for (const t of g.gaps) {
-  const c = clusters.find((c) => c.some((q) => Math.abs(q.x - t.x) <= 1 && Math.abs(q.y - t.y) <= 1));
-  if (c) c.push(t);
-  else clusters.push([t]);
-}
-for (const c of clusters) {
-  c.sort((a, b) => a.x - b.x || a.y - b.y);
-  const a = await tileScreen(c[0].x, c[0].y);
-  const z = await tileScreen(c[c.length - 1].x, c[c.length - 1].y);
-  await page.keyboard.down('Shift');
-  await page.keyboard.press('w');
-  await page.mouse.move(a.x, a.y);
-  await page.mouse.down();
-  await page.mouse.move(z.x, z.y, { steps: 6 });
-  if (c === clusters[0]) await shot('03-drag-paint-preview');
-  await page.mouse.up();
-  await page.keyboard.up('Shift');
-  await page.keyboard.press('Escape');
-}
-// seal whatever the lines missed by clicking the still-highlighted gap tiles
-const open = await page.evaluate((g) => { const w = window.__debug.world(); return g.gaps.filter((t) => !w.grid.occ[w.grid.idx(t.x, t.y)] && !w.units.get(w.players[0].unitId).orders.some((o) => o.type === 'build' && o.tx === t.x && o.ty === t.y)); }, g);
+// one gate closes the room
 await page.keyboard.down('Shift');
-for (const [i, t] of open.entries()) {
-  await page.keyboard.press(i === 0 ? 'e' : 'w');
-  const q = await tileScreen(t.x, t.y);
-  await page.mouse.move(q.x, q.y);
-  await page.mouse.click(q.x, q.y);
-  await page.keyboard.press('Escape');
-}
+await page.keyboard.press('e');
+p = await tileScreen(g.door.x, g.door.y);
+await page.mouse.move(p.x, p.y);
+await shot('03-gate-preview');
+await page.mouse.click(p.x, p.y);
 await page.keyboard.up('Shift');
-console.log('gap clusters', clusters.map((c) => c.length), 'messages', await msgs());
+await page.keyboard.press('Escape');
+console.log('messages', await msgs());
 const s0 = await st();
 console.log('orders queued', s0.unit.orders);
 
@@ -113,7 +85,7 @@ await page.mouse.move(700, 400);
 for (let i = 0; i < 60 && (await st()).time < 75; i++) await wait(500);
 await shot('05-hunter-awake');
 const s1 = await st();
-const sealed = await page.evaluate((g) => { const w = window.__debug.world(); return g.gaps.every((t) => { const id = w.grid.occ[w.grid.idx(t.x, t.y)]; return id && !w.buildings.get(id).constructing; }); }, g);
+const sealed = await page.evaluate((g) => { const w = window.__debug.world(); const id = w.grid.occ[w.grid.idx(g.door.x, g.door.y)]; return !!id && !w.buildings.get(id).constructing; }, g);
 console.log('sealed', sealed, 'harvesters', s1.myBuildings.filter((b) => b.btype === 'harvester').length);
 console.log('t', s1.time.toFixed(0), 'buildings', s1.myBuildings.map((b) => b.btype + (b.constructing ? '*' : '')).join(','), 'amber', s1.amber.toFixed(0));
 

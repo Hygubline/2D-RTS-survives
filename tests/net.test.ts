@@ -22,6 +22,7 @@ describe('command validation', () => {
     const c = sanitizeCommand({ t: 'order', unitIds: [3], order: { type: 'move', x: 10, y: 20, evil: 1 }, queue: false, extra: true });
     expect(c).toEqual({ t: 'order', unitIds: [3], order: { type: 'move', x: 10, y: 20 }, queue: false });
     expect(sanitizeCommand({ t: 'skill', skill: 'roar' })).toEqual({ t: 'skill', skill: 'roar' });
+    expect(sanitizeCommand({ t: 'steer', x: -1, y: 0, z: 9 })).toEqual({ t: 'steer', x: -1, y: 0 });
   });
 
   it('rejects malformed or forbidden commands', () => {
@@ -31,6 +32,7 @@ describe('command validation', () => {
     expect(sanitizeCommand({ t: 'order', unitIds: [1], order: { type: 'build', btype: 'castle', tx: 1, ty: 1 } })).toBeNull();
     expect(sanitizeCommand({ t: 'buy', slot: '__proto__' })).toBeNull();
     expect(sanitizeCommand({ t: 'leave' })).toBeNull();
+    expect(sanitizeCommand({ t: 'steer', x: 50, y: 0 })).toBeNull();
     expect(sanitizeCommand({ t: 'stop', unitIds: Array(500).fill(1) })).toBeNull();
   });
 });

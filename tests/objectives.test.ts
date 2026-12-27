@@ -28,13 +28,12 @@ describe('early-game objectives', () => {
     expect(o.current).toBe(1);
   });
 
-  it('counts sealed gaps of the grove that holds the shelter', () => {
+  it('is done with the door once a gate stands in it', () => {
     const w = freshWorld();
     const g = w.groves[0];
     placeBuilding(w, 0, 'shelter', g.cx - 1, g.cy - 1);
-    const before = objectives(w, 0).items[2];
-    expect(before.progress).toBe(`0/${g.gaps.length}`);
-    for (const t of g.gaps) placeBuilding(w, 0, 'wall', t.x, t.y);
+    expect(objectives(w, 0).items[2].done).toBe(false);
+    placeBuilding(w, 0, 'gate', g.door.x, g.door.y);
     expect(objectives(w, 0).items[2].done).toBe(true);
   });
 

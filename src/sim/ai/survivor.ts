@@ -31,7 +31,7 @@ import {
   unitStats,
 } from '../world';
 import { CELL } from '../../config/rooms';
-import { freeBlocks, freeCells, homeOf, roomCapacity, shelterSpot } from '../home';
+import { freeBlocks, freeCells, groveAt, homeOf, isFreeGrove, roomCapacity, shelterSpot } from '../home';
 
 interface WardenMemory {
   think: number;
@@ -65,38 +65,18 @@ function inGrove(g: Grove, x: number, y: number, pad = 0.6): boolean {
   return x >= (g.x0 - pad) * TILE && x <= (g.x1 + 1 + pad) * TILE && y >= (g.y0 - pad) * TILE && y <= (g.y1 + 1 + pad) * TILE;
 }
 
-function gateTile(world: World, g: Grove): Point | null {
-  let best: Point | null = null;
-  let bd = 1e9;
-  for (const t of g.gaps) {
-    const d = Math.hypot(t.x - world.plaza.x, t.y - world.plaza.y);
-    if (d < bd) {
-      bd = d;
-      best = t;
-    }
-  }
-  return best;
-}
-
 function gapBuilding(world: World, t: Point): Building | undefined {
   const id = world.grid.occ[world.grid.idx(t.x, t.y)];
   return id ? world.buildings.get(id) : undefined;
 }
 
 function isSealed(world: World, g: Grove): boolean {
-  return g.gaps.every((t) => {
-    const b = gapBuilding(world, t);
-    return b && !b.constructing;
-  });
+  const b = gapBuilding(world, g.door);
+  return !!b && !b.constructing;
 }
 
-function minGapDist(g: Grove, x: number, y: number): number {
-  let d = 1e9;
-  for (const t of g.gaps) d = Math.min(d, Math.max(Math.abs(t.x - x), Math.abs(t.y - y)));
-  return d;
-}
+const doorDist = (g: Grove, x: number, y: number): number => Math.max(Math.abs(g.door.x - x), Math.abs(g.door.y - y));
 
-/** Best top-left tile for a building inside the grove. */
 /** Tiles the given warden can currently walk to (flood fill, cached per tick and unit). */
 let reachCache: { tick: number; id: number; map: Uint8Array } | null = null;
 let currentWarden: Unit | null = null;
@@ -239,20 +219,33 @@ function hunterProjection(world: World): ReturnType<typeof unitStats> {
   return unitStats(world, { utype: 'hunter', elite: false, owner: top.id });
 }
 
+/** Rooms that homeless people are walking to right now: the AI leaves those alone. */
+function humanGoals(world: World): Set<number> {
+  const out = new Set<number>();
+  for (const o of survivorPlayers(world)) {
+    const to = o.isAI || homeOf(world, o.id) ? undefined : world.units.get(o.unitId)?.orders.at(-1);
+    const g = to?.type === 'move' ? groveAt(world, Math.floor(to.x / TILE), Math.floor(to.y / TILE)) : null;
+    if (g) out.add(g.id);
+  }
+  return out;
+}
+
 function claimGrove(world: World, p: Player, u: Unit, m: WardenMemory): Grove | null {
   // people get a moment to pick a room before the AI wardens take the nearest ones
   if (world.time < AI.humanFirstPick && world.players.some((o) => o.faction === 'survivor' && !o.isAI && !homeOf(world, o.id))) return null;
   let best: Grove | null = null;
   let bs = 1e9;
   const hunters = hunterUnits(world);
+  const wanted = humanGoals(world);
   for (const g of world.groves) {
     if (g.claimedBy !== -1 && g.claimedBy !== p.id) continue;
+    if (wanted.has(g.id)) continue;
     // skip groves somebody else (e.g. the human) is building in
     const foreign = [...world.buildings.values()].some((b) => b.owner !== p.id && inGrove(g, buildingCenter(b).x, buildingCenter(b).y, 1));
     if (foreign) continue;
     if (hunters.some((h) => inGrove(g, h.x, h.y, 3))) continue;
     const d = Math.hypot(tileCenter(g.cx) - u.x, tileCenter(g.cy) - u.y) / TILE;
-    const s = d + g.gaps.length * 2.5 - g.interior.length * 0.05; // walking, doors to hold, space
+    const s = d - g.interior.length * 0.05; // walking, space
     if (s < bs) {
       bs = s;
       best = g;
@@ -335,17 +328,17 @@ function defense(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, st
   const needLab = { v: 0 };
   const mine = playerBuildings(world, p.id);
 
-  // walls on gaps
+  // the gate
   let urgent = false;
-  const gapB = g.gaps.map((t) => gapBuilding(world, t)).filter((b): b is Building => !!b && b.owner === p.id);
-  gapB.sort((a, b) => a.level - b.level || a.hp - b.hp);
-  for (const b of gapB) {
-    const lv = BUILDINGS[b.btype].levels[b.level];
+  const door = gapBuilding(world, g.door);
+  if (door?.owner === p.id) {
+    const lv = BUILDINGS[door.btype].levels[door.level];
     const ehp = lv.hp / armorMultiplier(lv.armor);
-    if (ehp >= targetEhp) continue;
-    if (ehp < targetEhp * 0.6) urgent = true;
-    const r = upgradeOrWait(world, p, b, needLab);
-    if (r !== 'none') return { r, urgent };
+    if (ehp < targetEhp) {
+      urgent = ehp < targetEhp * 0.6;
+      const r = upgradeOrWait(world, p, door, needLab);
+      if (r !== 'none') return { r, urgent };
+    }
   }
 
   // towers
@@ -383,7 +376,7 @@ function defense(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, st
       if (p.amber < buildCost(world, p, newType)) return { r: 'wait', urgent };
       const cover = towers.map((t) => buildingCenter(t));
       const towerScore = (x: number, y: number) => {
-        const dg = minGapDist(g, Math.floor(x), Math.floor(y));
+        const dg = doorDist(g, Math.floor(x), Math.floor(y));
         const crowd = cover.filter((c) => Math.hypot(c.x / TILE - x, c.y / TILE - y) < 3).length;
         return -Math.abs(dg - 3) * 2 - crowd * 1.5;
       };
@@ -399,32 +392,10 @@ function defense(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, st
     }
   }
 
-  // second wall layer
-  if (strat.doubleWall && world.time > 150) {
-    const gate = gateTile(world, g);
-    const inside = interiorSet(world, g);
-    for (const t of g.gaps) {
-      if (gate && Math.max(Math.abs(t.x - gate.x), Math.abs(t.y - gate.y)) <= 2) continue;
-      for (const [dx, dy] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ]) {
-        const x = t.x + dx;
-        const y = t.y + dy;
-        if (!inside.has(world.grid.idx(x, y)) || !canPlace(world, 'wall', x, y) || m.failed.has(`wall:${x},${y}`)) continue;
-        if (p.amber < BUILDINGS.wall.levels[0].cost) return { r: 'wait', urgent };
-        orderBuild(world, p, u, m, 'wall', { x, y });
-        return { r: 'done', urgent };
-      }
-    }
-  }
-
   // repair spring once towers exist
   if (world.time > 220 && towers.length >= 2 && countBuildings(world, p.id, 'repair') === 0) {
     if (p.amber < BUILDINGS.repair.levels[0].cost) return { r: 'wait', urgent };
-    const spot = findSpot(world, g, 'repair', m, (x, y) => -Math.abs(minGapDist(g, Math.floor(x), Math.floor(y)) - 4));
+    const spot = findSpot(world, g, 'repair', m, (x, y) => -Math.abs(doorDist(g, Math.floor(x), Math.floor(y)) - 4));
     if (spot) {
       orderBuild(world, p, u, m, 'repair', spot);
       return { r: 'done', urgent };
@@ -453,7 +424,7 @@ function economy(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove): R
   const cap = Math.min(def.maxCount ?? 6, (STRATEGIES[p.strategy] ?? STRATEGIES.balanced).maxHarvesters, Math.floor(roomCapacity(g) * AI.harvesterCellShare));
   if (harvesters.length < cap) {
     const roi = def.levels[0].income! / def.levels[0].cost;
-    const spot = findSpot(world, g, 'harvester', m, (x, y) => minGapDist(g, Math.floor(x), Math.floor(y)) * 2 - Math.hypot(x - g.cx, y - g.cy) * 0.5);
+    const spot = findSpot(world, g, 'harvester', m, (x, y) => doorDist(g, Math.floor(x), Math.floor(y)) * 2 - Math.hypot(x - g.cx, y - g.cy) * 0.5);
     if (spot) {
       bestRoi = roi;
       action = () => {
@@ -500,6 +471,18 @@ function thinkWarden(world: World, p: Player, u: Unit, m: WardenMemory): void {
     m.pending = null;
   }
 
+  const home = homeOf(world, p.id);
+  if (home?.grove && home.grove !== g) {
+    g = home.grove; // walked into another free room on the way
+    m.groveId = g.id;
+  } else if (g && !home && (!isFreeGrove(world, g, p.id) || humanGoals(world).has(g.id))) {
+    // somebody else stepped in first, or a person is on the way: people choose first
+    if (g.claimedBy === p.id) g.claimedBy = -1;
+    m.groveId = -1;
+    g = null;
+    issueCommand(world, p.id, { t: 'stop', unitIds: [u.id] });
+    return;
+  }
   if (!g) {
     g = claimGrove(world, p, u, m);
     if (!g) return;
@@ -537,18 +520,11 @@ function thinkWarden(world: World, p: Player, u: Unit, m: WardenMemory): void {
       m.groveId = -1;
       return;
     }
-    if (checkBuild(world, p, 'shelter')) return;
-    const spot = shelterSpot(world, g);
-    if (spot && m.failed.has(`shelter:${spot.x},${spot.y}`)) {
+    // stepping onto the floor is what takes the room
+    if (!shelterSpot(world, g)) {
       g.claimedBy = -1;
       m.groveId = -1;
-      return;
-    }
-    if (spot) orderBuild(world, p, u, m, 'shelter', spot);
-    else {
-      g.claimedBy = -1;
-      m.groveId = -1;
-    }
+    } else if (Math.hypot(tileCenter(g.cx) - u.x, tileCenter(g.cy) - u.y) > TILE) issueCommand(world, p.id, { t: 'order', unitIds: [u.id], order: { type: 'move', x: tileCenter(g.cx), y: tileCenter(g.cy) }, queue: false });
     return;
   }
 
@@ -571,19 +547,14 @@ function thinkWarden(world: World, p: Player, u: Unit, m: WardenMemory): void {
     return;
   }
 
-  // first income, then seal gaps
+  // first income, then the gate
   if (!mine.some((b) => b.btype === 'harvester')) {
     const r = economy(world, p, u, m, g);
     if (r !== 'none') return;
   }
-  const gate = gateTile(world, g);
-  for (const t of g.gaps) {
-    if (gapBuilding(world, t)) continue;
-    if (m.failed.has(`wall:${t.x},${t.y}`) || m.failed.has(`gate:${t.x},${t.y}`)) continue;
-    const bt: BuildingType = gate && t.x === gate.x && t.y === gate.y ? 'gate' : 'wall';
-    if (p.amber < BUILDINGS[bt].levels[0].cost) return;
-    if (!canPlace(world, bt, t.x, t.y)) continue;
-    orderBuild(world, p, u, m, bt, t);
+  const door = g.door;
+  if (!gapBuilding(world, door) && !m.failed.has(`gate:${door.x},${door.y}`) && canPlace(world, 'gate', door.x, door.y)) {
+    if (p.amber >= BUILDINGS.gate.levels[0].cost) orderBuild(world, p, u, m, 'gate', door);
     return;
   }
 
@@ -641,7 +612,7 @@ function armyGoal(world: World, p: Player, strat: StrategyProfile): number {
 /** Fallback placement just outside the clearing, near its gate (for big late-game buildings). */
 function findSpotOutside(world: World, g: Grove, btype: BuildingType, m: WardenMemory): Point | null {
   const size = BUILDINGS[btype].size;
-  const gate = gateTile(world, g) ?? { x: g.cx, y: g.cy };
+  const gate = g.door;
   const R = Math.ceil(g.r + 12);
   const cands: { p: Point; s: number }[] = [];
   for (let y = g.cy - R; y <= g.cy + R; y++)
@@ -683,7 +654,7 @@ function lateBuild(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, 
   if (goal > 0 && world.time >= startAt && p.labLevel >= 2 && !mine.some((b) => b.btype === 'barracks')) {
     if (p.amber < BUILDINGS.barracks.levels[0].cost) return strat.route === 'legion';
     const spot =
-      findSpot(world, g, 'barracks', m, (x, y) => -Math.abs(minGapDist(g, Math.floor(x), Math.floor(y)) - 4)) ??
+      findSpot(world, g, 'barracks', m, (x, y) => -Math.abs(doorDist(g, Math.floor(x), Math.floor(y)) - 4)) ??
       findSpotOutside(world, g, 'barracks', m);
     if (spot) {
       orderBuild(world, p, u, m, 'barracks', spot);

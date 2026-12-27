@@ -118,7 +118,7 @@ function playMatch(g: number): void {
       if (snapIdx === 0)
         for (const p of w.players) {
           const room = homeOf(w, p.id)?.grove;
-          if (room) roomOf.set(p.id, `${String(roomCapacity(room)).padStart(2)} cells, ${room.doors} door${room.doors > 1 ? 's' : ''}`);
+          if (room) roomOf.set(p.id, `${String(roomCapacity(room)).padStart(2)} cells`);
         }
       snapshot(w, snapIdx++);
     }

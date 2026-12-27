@@ -135,6 +135,7 @@ function makePlayer(id: number, faction: 'survivor' | 'hunter'): Player {
     strategy: 'balanced',
     deaths: 0,
     sheltersBuilt: 0,
+    claimAt: 0,
     stats: { incomeSamples: [], hunterDamage: 0, armyTrained: 0 },
   };
 }
@@ -169,6 +170,7 @@ export function spawnUnit(world: World, utype: UnitType, owner: number, x: numbe
     stuckTimer: 0,
     stuckRef: { x, y },
     stuckFails: 0,
+    steer: { x: 0, y: 0 },
     attackCd: 0,
     attackAnim: 0,
     workAnim: 0,
@@ -484,6 +486,7 @@ export function removeBuilding(world: World, b: Building): void {
   world.grid.setOcc(b.tx, b.ty, b.size, 0, false);
   world.hunterKnown.delete(b.id);
   if (b.btype === 'lab') recomputeLab(world, b.owner);
+  if (b.btype === 'shelter') world.players[b.owner].claimAt = world.time + SURVIVOR.reclaimDelay;
 }
 
 // ---------- hunter progression (per hunter of the pack) ----------
@@ -622,7 +625,7 @@ export function destroyBuilding(world: World, b: Building, byHunter: number): vo
     addSoulfire(world, byHunter, value * HUNTER.destroyBountyRatio);
     addHunterXp(world, byHunter, 10 + value * HUNTER.destroyXpRatio);
   }
-  if (b.btype === 'shelter') msg(world, b.owner, '你的庇护所被摧毁了！可在别处重建。', 'bad');
+  if (b.btype === 'shelter') msg(world, b.owner, `房间失守了！走进一间空房重新安家（${SURVIVOR.shelterRebuildCost} 琥珀）。`, 'bad');
   if (b.btype === 'altar') emit(world, { e: 'banner', text: '破晓祭坛崩塌', sub: '黎明之光熄灭了……', tone: 'bad' });
 }
 
@@ -635,6 +638,7 @@ export function killUnit(world: World, u: Unit): void {
   u.alive = false;
   u.hp = 0;
   u.orders = [];
+  u.steer = { x: 0, y: 0 };
   u.path = [];
   emit(world, { e: 'death', x: u.x, y: u.y, utype: u.utype, owner: u.owner });
   const p = world.players[u.owner];

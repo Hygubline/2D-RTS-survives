@@ -8,6 +8,7 @@ import type { Camera } from '../render/camera';
 import type { ViewState } from '../render/renderer';
 import { cardFor, GRID_KEYS, type CardButton } from './commands';
 import { SimpleControls } from './simpleControls';
+import { SteerKeys } from './steerKeys';
 
 /** simple = tap to build and upgrade (default); classic = full RTS selection, orders and hotkeys */
 export type ControlScheme = 'simple' | 'classic';
@@ -37,6 +38,9 @@ export class Input {
   private keys = new Set<string>();
   /** Player's follow-camera preference (Y toggles, remembered between games). */
   private followPref = loadFollowPref();
+  private readonly steerKeys = new SteerKeys();
+  /** last direction sent, and the body it was sent for */
+  private steerSent = { x: 0, y: 0, unit: undefined as Unit | undefined };
   private groups = new Map<number, number[]>();
   private lastGroupKey = { k: -1, t: 0 };
   private lastClick = { t: 0, id: 0 };
@@ -62,6 +66,7 @@ export class Input {
     window.addEventListener('keydown', (e) => this.onKey(e));
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.key);
+      this.steerKeys.release(e.code);
       if (e.key === 'Shift') {
         this.shift = false;
         if (this.mode.kind === 'place' && this.placedWhileShift) this.setMode({ kind: 'normal' });
@@ -70,6 +75,7 @@ export class Input {
     });
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.steerKeys.clear();
       this.shift = false;
     });
   }
@@ -547,11 +553,14 @@ export class Input {
       return;
     }
     if (this.g.isOver()) return;
+    if (e.repeat && this.steerKeys.has(e.code)) return e.preventDefault(); // a held W must not pick from a menu
     if (this.simple.open && !e.ctrlKey && !e.altKey && (e.key === 'Escape' || this.simple.key(k))) {
       e.preventDefault();
       if (e.key === 'Escape') this.simple.close();
       return;
     }
+    // simple controls walk with the keys; classic keeps the arrows for the camera
+    if (this.controls === 'simple' && !e.ctrlKey && !e.altKey && !e.metaKey && this.steerKeys.press(e.code, !this.isHunter())) return e.preventDefault();
     if (e.key === 'Escape') {
       this.setMode({ kind: 'normal' });
       return;
@@ -625,15 +634,38 @@ export class Input {
     }
   }
 
+  /** Per-frame: tell the sim when the held direction changes. Without a body the arrows move the view. */
+  private updateSteering(): boolean {
+    const u = this.controls === 'simple' && !this.g.isOver() ? this.myWarden() : undefined;
+    if (!u) {
+      // switched to classic controls with a key down: don't leave the body walking
+      if (this.myWarden() && (this.steerSent.x || this.steerSent.y)) this.g.issue({ t: 'steer', x: 0, y: 0 });
+      this.steerSent = { x: 0, y: 0, unit: undefined };
+      return false;
+    }
+    const d = this.steerKeys.direction();
+    const last = this.steerSent.unit === u ? this.steerSent : { x: 0, y: 0 };
+    if (d.x === last.x && d.y === last.y) return true;
+    if (!last.x && !last.y) {
+      this.simple.close();
+      this.resumeFollow();
+    }
+    this.steerSent = { ...d, unit: u };
+    this.g.issue({ t: 'steer', ...d });
+    return true;
+  }
+
   /** Per-frame: keyboard + edge panning. */
   update(dt: number): void {
     const speed = 900 * dt;
     let dx = 0;
     let dy = 0;
-    if (this.keys.has('ArrowLeft')) dx -= speed;
-    if (this.keys.has('ArrowRight')) dx += speed;
-    if (this.keys.has('ArrowUp')) dy -= speed;
-    if (this.keys.has('ArrowDown')) dy += speed;
+    if (!this.updateSteering()) {
+      if (this.keys.has('ArrowLeft')) dx -= speed;
+      if (this.keys.has('ArrowRight')) dx += speed;
+      if (this.keys.has('ArrowUp')) dy -= speed;
+      if (this.keys.has('ArrowDown')) dy += speed;
+    }
     const m = this.mouse;
     const edge = 6;
     // edge panning is off while following, so resting the cursor at the border never breaks the lock

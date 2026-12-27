@@ -77,7 +77,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   shelter: {
     type: 'shelter',
     name: '庇护所',
-    desc: '复活点，提供少量琥珀收入。被摧毁后可在别处重建。',
+    desc: '复活点，提供少量琥珀收入。被摧毁后可走进另一间空房重新安家。',
     size: 3,
     vision: 7,
     maxCount: 1,
@@ -128,10 +128,10 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     levelNames: ['藤门', '石门', '铁门', '黑曜门', '晶门'],
     levels: [
       { cost: 35, hp: 260, armor: 3, time: 2 },
-      { cost: 130, hp: 650, armor: 6, time: 3 },
-      { cost: 420, hp: 1600, armor: 10, time: 4, reqLab: 1 },
-      { cost: 1200, hp: 3700, armor: 14, time: 5, reqLab: 2 },
-      { cost: 3400, hp: 8500, armor: 18, time: 6, reqLab: 3 },
+      { cost: 230, hp: 490, armor: 6, time: 3 },
+      { cost: 740, hp: 1200, armor: 10, time: 4, reqLab: 1 },
+      { cost: 2100, hp: 2780, armor: 14, time: 5, reqLab: 2 },
+      { cost: 5950, hp: 6380, armor: 18, time: 6, reqLab: 3 },
     ],
   },
   bolt: {
@@ -268,7 +268,10 @@ export const SURVIVOR = {
   buildWaitForAmber: 45, // seconds a queued build waits on-site for income before giving up
   repairRate: 45, // hp/s
   repairCostRatio: 0.25,
-  shelterRebuildCost: 120,
+  shelterRebuildCost: 120, // taking a room after losing one; the first is free
+  reclaimDelay: 10, // seconds after losing a shelter before a room can be taken
+  claimHunterDist: 5, // tiles: no claiming with a hunter this close to the room
+  claimRetry: 3, // seconds between attempts after a refusal (full, too poor)
   safeRespawnDist: 12, // tiles: respawn elsewhere if the hunter is this close to the shelter
   demolishRefund: 0.5,
   regen: 1.5,
@@ -437,17 +440,16 @@ export interface StrategyProfile {
   hold: number;
   towerFactor: number;
   ecoFirst: boolean;
-  doubleWall: boolean;
   /** late-route behaviour */
   route: 'eco' | 'turret' | 'legion' | 'balanced';
   /** harvesters the AI builds: leaves room in the clearing for towers / barracks */
   maxHarvesters: number;
 }
 export const STRATEGIES: Record<string, StrategyProfile> = {
-  balanced: { label: '均衡流', hold: 15, towerFactor: 1.0, ecoFirst: false, doubleWall: false, route: 'balanced', maxHarvesters: 5 },
-  eco: { label: '经济流', hold: 15, towerFactor: 0.85, ecoFirst: true, doubleWall: false, route: 'eco', maxHarvesters: 6 },
-  turret: { label: '炮塔流', hold: 11, towerFactor: 1.7, ecoFirst: false, doubleWall: false, route: 'turret', maxHarvesters: 4 },
-  legion: { label: '军团流', hold: 13, towerFactor: 0.7, ecoFirst: false, doubleWall: false, route: 'legion', maxHarvesters: 4 },
+  balanced: { label: '均衡流', hold: 15, towerFactor: 1.0, ecoFirst: false, route: 'balanced', maxHarvesters: 5 },
+  eco: { label: '经济流', hold: 15, towerFactor: 0.85, ecoFirst: true, route: 'eco', maxHarvesters: 6 },
+  turret: { label: '炮塔流', hold: 11, towerFactor: 1.7, ecoFirst: false, route: 'turret', maxHarvesters: 4 },
+  legion: { label: '军团流', hold: 13, towerFactor: 0.7, ecoFirst: false, route: 'legion', maxHarvesters: 4 },
 };
 
 export const TEAM_COLORS = ['#3f8fd8', '#d8a23f', '#5fbf6a', '#c75fc0', '#59c9c4', '#e07a4a'];

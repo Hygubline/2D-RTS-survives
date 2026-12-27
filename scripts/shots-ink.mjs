@@ -18,7 +18,7 @@ const shoot = async (art, minute, name) => {
     me.x = me.px = (s.tx + 1.5) * 32;
     me.y = me.py = (s.ty + 4) * 32;
     const hu = w.units.get(w.players[4].unitId);
-    const q = gr.gaps[0];
+    const q = gr.door;
     const a = Math.atan2(q.y - gr.cy, q.x - gr.cx);
     if (hu) {
       hu.x = hu.px = (q.x + Math.cos(a) * 2.5) * 32;

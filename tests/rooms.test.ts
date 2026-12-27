@@ -52,7 +52,7 @@ describe('rooms', () => {
           expect(inRoom(g, x, y)).toBe(true);
         }
       expect(cellAt(g, g.cx, g.cy)).toBeNull();
-      expect(g.gaps.every((t) => !inRoom(g, t.x, t.y) && inRoom(g, t.x, t.y, 1))).toBe(true);
+      expect(!inRoom(g, g.door.x, g.door.y) && inRoom(g, g.door.x, g.door.y, 1)).toBe(true);
     }
   });
 

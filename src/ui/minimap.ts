@@ -1,5 +1,6 @@
 import { TILE } from '../config/balance';
 import { T_DIRT, T_MEADOW, T_ROCK, T_TREE, T_WATER } from '../sim/grid';
+import { isFreeGrove } from '../sim/home';
 import type { World } from '../sim/types';
 import type { Perspective } from '../render/perspective';
 import type { Camera } from '../render/camera';
@@ -98,7 +99,7 @@ export class Minimap {
     ctx.drawImage(this.base, 0, 0, S, S);
     // grove hints (unclaimed clearings) for base scouting
     for (const gr of w.groves) {
-      if (gr.claimedBy !== -1) continue;
+      if (!isFreeGrove(w, gr, -1)) continue;
       ctx.strokeStyle = tone('rgba(255,230,150,0.55)', '#ffb02e');
       ctx.lineWidth = 1;
       ctx.strokeRect(gr.x0 * k, gr.y0 * k, (gr.x1 - gr.x0 + 1) * k, (gr.y1 - gr.y0 + 1) * k);

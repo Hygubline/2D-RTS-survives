@@ -4,6 +4,7 @@ import { tickSkills } from './hunterSkills';
 import { runHunterAI } from './ai/hunter';
 import { runSurvivorAI } from './ai/survivor';
 import { updateBuildings, updateProjectiles } from './buildings';
+import { updateClaims } from './claim';
 import { applyCommands } from './commands';
 import { tileCenter } from './grid';
 import { nearestPassable } from './pathfinding';
@@ -168,6 +169,7 @@ export function stepWorld(world: World, opts: StepOptions = { ai: true }): void 
     runSurvivorAI(world);
   }
   updateUnits(world);
+  updateClaims(world);
   updateBuildings(world);
   updateProjectiles(world);
   world.visionTimer -= DT;

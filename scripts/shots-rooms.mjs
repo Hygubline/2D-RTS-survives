@@ -20,11 +20,10 @@ const room = async (which, art) => {
     const u = w.units.get(w.players[0].unitId);
     u.x = u.px = (g.cx + 0.5) * 32;
     u.y = u.py = (g.cy + 0.5) * 32;
-    return { cx: g.cx, cy: g.cy, cells: g.cells.length };
+    return { cx: g.cx, cy: g.cy };
   }, which);
-  await page.click('#objectives button[data-tap="settle"]'); // the warden stands in this room, so it is the closest
   await page.waitForTimeout(200);
-  await page.evaluate(() => window.__debug.fastForward(6));
+  await page.evaluate(() => window.__debug.fastForward(1));
   await page.evaluate(() => {
     window.__debug.addAmber(4000);
     const w = window.__debug.world();
@@ -38,7 +37,7 @@ const room = async (which, art) => {
     const kinds = ['harvester', 'harvester', 'bolt', 'harvester', 'bolt', 'frost', 'repair', 'harvester'];
     const id = w.players[0].unitId;
     const g2 = window.__game;
-    g.gaps.forEach((t, i) => g2.issue({ t: 'order', unitIds: [id], order: { type: 'build', btype: i ? 'wall' : 'gate', tx: t.x, ty: t.y }, queue: true }));
+    g2.issue({ t: 'order', unitIds: [id], order: { type: 'build', btype: 'gate', tx: g.door.x, ty: g.door.y }, queue: true });
     free.slice(0, Math.min(kinds.length, free.length - 1)).forEach((c, i) => g2.issue({ t: 'order', unitIds: [id], order: { type: 'build', btype: kinds[i], tx: c.x, ty: c.y }, queue: true }));
     return free.length;
   }, info);
@@ -50,7 +49,7 @@ const room = async (which, art) => {
 };
 const start = async () => {
   const page = await open('story');
-  await page.evaluate(() => window.__debug.fastForward(1)); // signs only, nobody has settled yet
+  await page.evaluate(() => window.__debug.fastForward(1)); // labels only, nobody has settled yet
   await page.waitForTimeout(300);
   await page.screenshot({ path: 'playtest-shots/room-choice.png' });
 };
