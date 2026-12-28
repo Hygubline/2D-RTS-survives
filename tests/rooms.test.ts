@@ -84,7 +84,7 @@ describe('building from home', () => {
     for (const c of freeCells(w, g)) applyCommand(w, 0, { t: 'order', unitIds: [u.id], order: { type: 'build', btype: 'bolt', tx: c.x, ty: c.y }, queue: true });
     const from = { x: u.x, y: u.y };
     run(w, 34); // before the hunters arrive
-    expect([...w.buildings.values()].filter((b) => b.btype === 'bolt' && !b.constructing).length).toBeGreaterThanOrEqual(5);
+    expect([...w.buildings.values()].filter((b) => b.btype === 'bolt').length).toBeGreaterThanOrEqual(5);
     expect(Math.hypot(u.x - from.x, u.y - from.y)).toBeLessThan(2);
   });
 

@@ -5,7 +5,9 @@
  * only the known fields, so extra properties never reach the sim.
  */
 import { BUILDINGS, ITEM_SLOTS, type BuildingType, type ItemSlot } from '../config/balance';
+import { BLESSING_IDS, type BlessingId } from '../config/blessings';
 import { ARMY, HUNTER_SKILLS, type ArmyType, type HunterSkill } from '../config/lategame';
+import { TOP_LEVEL } from '../config/levels';
 import type { Command } from '../sim/commands';
 import type { Order } from '../sim/types';
 
@@ -55,7 +57,11 @@ export function sanitizeCommand(v: unknown): Command | null {
     }
     case 'steer':
       return axis(v.x) && axis(v.y) ? { t: 'steer', x: v.x, y: v.y } : null;
-    case 'upgrade':
+    case 'upgrade': {
+      const b = ids(v.buildingIds);
+      if (!b || (v.steps !== undefined && !(id(v.steps) && v.steps >= 1 && v.steps <= TOP_LEVEL))) return null;
+      return v.steps === undefined ? { t: 'upgrade', buildingIds: b } : { t: 'upgrade', buildingIds: b, steps: v.steps as number };
+    }
     case 'demolish':
     case 'cancel': {
       const b = ids(v.buildingIds);
@@ -69,6 +75,8 @@ export function sanitizeCommand(v: unknown): Command | null {
       const b = ids(v.buildingIds);
       return b && num(v.x) && num(v.y) ? { t: 'rally', buildingIds: b, x: v.x, y: v.y } : null;
     }
+    case 'bless':
+      return oneOf<BlessingId>(v.id, BLESSING_IDS) ? { t: 'bless', id: v.id } : null;
     case 'skill':
       if (!oneOf<HunterSkill>(v.skill, SKILLS)) return null;
       if (v.targetId !== undefined && !id(v.targetId)) return null;

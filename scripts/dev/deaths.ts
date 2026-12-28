@@ -15,7 +15,7 @@ for (let g = 0; g < 12; g++) {
         const m = p.aiState as any;
         const gr = m?.groveId >= 0 ? w.groves[m.groveId] : null;
         const inG = gr ? Math.hypot(e.x / 32 - gr.cx, e.y / 32 - gr.cy) <= gr.r + 0.6 : false;
-        const sealed = gr ? w.buildings.get(w.grid.occ[w.grid.idx(gr.door.x, gr.door.y)])?.constructing === false : false;
+        const sealed = gr ? w.buildings.has(w.grid.occ[w.grid.idx(gr.door.x, gr.door.y)]) : false;
         add(`${inG ? 'inside' : 'outside'}/${sealed ? 'sealed' : 'open'}${w.time - lastPounce < 2 ? '/pounced' : ''}`);
         add(`min${Math.floor(w.time / 180) * 3}`);
       }

@@ -3,6 +3,7 @@
  * noise buffer), no asset files. Render-side only: it reads sim events, never touches the sim.
  * Each sound has a cooldown and the mixer caps live voices, so large fights stay readable.
  */
+import { BLESSINGS } from '../config/blessings';
 import type { GameEvent } from '../sim/types';
 
 type Wave = OscillatorType;
@@ -85,6 +86,15 @@ const SOUNDS = {
       { wave: 'triangle', f0: 990, dur: 0.12, vol: 0.12, delay: 0.07 },
     ],
   },
+  boxEmpty: {
+    cooldown: 0.1,
+    tones: [
+      { wave: 'triangle', f0: 330, f1: 262, dur: 0.18, vol: 0.13 },
+      { wave: 'triangle', f0: 247, f1: 165, dur: 0.35, vol: 0.13, delay: 0.16 },
+    ],
+  },
+  jackpot: { cooldown: 0.5, tones: chord([523, 659, 784, 1047, 1319, 1568], (_, i) => ({ wave: 'triangle', dur: 0.26, vol: 0.14, delay: i * 0.08 })) },
+  boxShake: { cooldown: 0.3, noise: [0, 0.22, 0.44, 0.62, 0.78, 0.92].map((delay) => ({ filter: 'bandpass' as const, f0: 900, q: 2, dur: 0.06, vol: 0.22, delay })) },
   trained: { cooldown: 0.1, tones: [{ wave: 'square', f0: 440, f1: 660, dur: 0.1, vol: 0.06 }] },
   income: {
     cooldown: 0.6,
@@ -302,6 +312,12 @@ export function soundFor(e: GameEvent, v: SoundView): SoundCue | null {
       return e.owner === v.me ? { name: 'destroyed', at: v.place(e.x, e.y) ?? { pan: 0, gain: 0.5 } } : near(e.x, e.y, 'destroyed');
     case 'built':
       return e.owner === v.me ? near(e.x, e.y, 'built') : null;
+    case 'box':
+      return e.owner === v.me ? near(e.x, e.y, 'boxShake') : null;
+    case 'blessOffer':
+      return e.player === v.me ? { name: 'boxShake' } : null;
+    case 'blessed':
+      return e.player === v.me ? { name: BLESSINGS[e.id].rarity === 'epic' ? 'jackpot' : 'levelup' } : null;
     case 'trained':
       return e.owner === v.me ? near(e.x, e.y, 'trained') : null;
     case 'income':

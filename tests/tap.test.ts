@@ -56,6 +56,7 @@ describe('tap intent', () => {
   it("helps on a teammate's damaged building", () => {
     const w = fresh();
     const b = placeBuilding(w, 1, 'wall', w.plaza.x, w.plaza.y);
+    b.hp = 10;
     expect(resolveTap(w, 0, b, b.tx, b.ty)).toEqual({ do: 'help', targetId: b.id });
     finishConstruction(w, b);
     expect(resolveTap(w, 0, b, b.tx, b.ty)).toEqual({ do: 'inspect', id: b.id });
@@ -113,7 +114,7 @@ describe('one gate per room', () => {
     applyCommand(w, 0, { t: 'order', unitIds: [u.id], order: { type: 'build', btype: 'gate', tx: at.x, ty: at.y }, queue: false });
     expect(openDoor(w, home, plannedTiles(w, u))).toBeNull();
     for (let i = 0; i < 20 * 20 && u.orders.length; i++) stepWorld(w);
-    expect(w.buildings.get(w.grid.occ[w.grid.idx(g.door.x, g.door.y)])).toMatchObject({ btype: 'gate', constructing: false });
+    expect(w.buildings.get(w.grid.occ[w.grid.idx(g.door.x, g.door.y)])).toMatchObject({ btype: 'gate', level: 0 });
     expect(openDoor(w, home, NONE)).toBeNull();
   });
 });
@@ -138,7 +139,7 @@ describe('menus', () => {
     const { w, g } = settled();
     const t = g.interior.find((p) => w.grid.buildable(p.x, p.y))!;
     const m = { kind: 'build', tx: t.x, ty: t.y } as const;
-    expect(labels(w, m)).toEqual(['build:harvester', 'build:bolt', 'build:lab', 'build:repair']);
+    expect(labels(w, m)).toEqual(['build:harvester', 'build:bolt', 'build:mystery', 'build:lab', 'build:repair']);
     w.players[0].labLevel = 1;
     expect(labels(w, m)).toContain('build:frost');
   });

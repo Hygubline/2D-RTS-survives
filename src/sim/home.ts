@@ -118,7 +118,7 @@ export function ownRoomOf(world: World, owner: number, b: { tx: number; ty: numb
 export function plannedTiles(world: World, u: Unit | undefined): Set<number> {
   const out = new Set<number>();
   for (const o of u?.orders ?? []) {
-    if (o.type !== 'build' || o.siteId !== undefined) continue;
+    if (o.type !== 'build') continue;
     const size = BUILDINGS[o.btype].size;
     for (let y = o.ty; y < o.ty + size; y++) for (let x = o.tx; x < o.tx + size; x++) out.add(world.grid.idx(x, y));
   }

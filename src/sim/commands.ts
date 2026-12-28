@@ -1,6 +1,9 @@
 import { BUILDINGS, investedValue, ITEMS, SURVIVOR, type ItemSlot } from '../config/balance';
+import type { BlessingId } from '../config/blessings';
 import { ARMY, ARMY_RULES, type ArmyType, type HunterSkill } from '../config/lategame';
 import { tryPounce, tryRend, tryRoar } from './hunterSkills';
+import { takeBlessing } from './blessings';
+import { raiseLevel } from './buildings';
 import { factionOf } from './types';
 import type { Building, Order, Player, World } from './types';
 import { armyCap, armyCount, checkBuild, checkUpgrade, hunterUnitOf, msg, removeBuilding, unitStats } from './world';
@@ -14,21 +17,37 @@ export type Command =
   | { t: 'stop'; unitIds: number[] }
   /** direction keys: walk that way until told otherwise; 0,0 stands still */
   | { t: 'steer'; x: number; y: number }
-  | { t: 'upgrade'; buildingIds: number[] }
+  /** steps: raise each by up to this many levels, as far as the amber goes (default 1) */
+  | { t: 'upgrade'; buildingIds: number[]; steps?: number }
   | { t: 'demolish'; buildingIds: number[] }
   | { t: 'cancel'; buildingIds: number[] }
   | { t: 'buy'; slot: ItemSlot }
   | { t: 'train'; buildingId: number; utype: ArmyType }
   | { t: 'rally'; buildingIds: number[]; x: number; y: number }
+  /** keep one of the blessing cards on offer */
+  | { t: 'bless'; id: BlessingId }
   /** hunter player: cast pounce (needs a target unit), roar or rend */
   | { t: 'skill'; skill: HunterSkill; targetId?: number }
   /** multiplayer: the seat was vacated, the AI takes over from this tick on */
   | { t: 'leave' };
 
+/** How many of the next `max` levels the player can pay for right now, and what they cost together. */
+export function upgradePlan(p: Player, b: Building, max: number): { steps: number; cost: number } {
+  const levels = BUILDINGS[b.btype].levels;
+  let steps = 0;
+  let cost = 0;
+  while (steps < max) {
+    const next = levels[b.level + steps + 1];
+    if (!next || (next.reqLab ?? 0) > p.labLevel || cost + next.cost > p.amber) break;
+    cost += next.cost;
+    steps++;
+  }
+  return { steps, cost };
+}
+
 /** Shared rule for UI pre-checks and sim validation. */
 export function checkTrain(world: World, p: Player, b: Building | undefined, utype: ArmyType): string | null {
   if (!b || b.btype !== 'barracks' || !b.train) return '需要兵营';
-  if (b.constructing) return '兵营建造中';
   if (b.level < ARMY[utype].reqBarracks) return '需要升级兵营';
   if (b.train.queue.length >= ARMY_RULES.queueMax) return '训练队列已满';
   const cap = armyCap(world, p.id);
@@ -97,14 +116,13 @@ export function applyCommand(world: World, playerId: number, cmd: Command): void
       for (const id of cmd.buildingIds) {
         const b = world.buildings.get(id);
         if (!b || b.owner !== playerId) continue;
-        const err = checkUpgrade(world, p, b);
-        if (err) {
-          lastErr = err;
+        const plan = upgradePlan(p, b, cmd.steps ?? 1);
+        if (!plan.steps) {
+          lastErr = checkUpgrade(world, p, b);
           continue;
         }
-        const next = BUILDINGS[b.btype].levels[b.level + 1];
-        p.amber -= next.cost;
-        b.upgrading = { progress: 0, time: next.time };
+        p.amber -= plan.cost;
+        raiseLevel(world, b, plan.steps);
         done++;
       }
       if (!done && lastErr) msg(world, playerId, lastErr, 'warn');
@@ -114,7 +132,7 @@ export function applyCommand(world: World, playerId: number, cmd: Command): void
       for (const id of cmd.buildingIds) {
         const b = world.buildings.get(id);
         if (!b || b.owner !== playerId) continue;
-        const value = b.constructing ? BUILDINGS[b.btype].levels[0].cost : investedValue(b.btype, b.level);
+        const value = investedValue(b.btype, b.level);
         p.amber += value * SURVIVOR.demolishRefund * (b.hp / b.maxHp > 0.5 ? 1 : 0.5);
         removeBuilding(world, b);
       }
@@ -127,12 +145,6 @@ export function applyCommand(world: World, playerId: number, cmd: Command): void
           const last = b.train.queue.pop()!;
           p.amber += ARMY[last].cost;
           if (!b.train.queue.length) b.train.t = 0;
-        } else if (b.upgrading) {
-          p.amber += BUILDINGS[b.btype].levels[b.level + 1].cost;
-          b.upgrading = null;
-        } else if (b.constructing) {
-          p.amber += BUILDINGS[b.btype].levels[0].cost;
-          removeBuilding(world, b);
         }
       }
       return;
@@ -153,6 +165,9 @@ export function applyCommand(world: World, playerId: number, cmd: Command): void
         const b = world.buildings.get(id);
         if (b && b.owner === playerId) b.rally = { x: cmd.x, y: cmd.y };
       }
+      return;
+    case 'bless':
+      takeBlessing(world, p, cmd.id);
       return;
     case 'leave': {
       const u = world.units.get(p.unitId);

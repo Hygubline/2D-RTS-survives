@@ -203,8 +203,24 @@ body.simple-ui #objectives {
   height: 148px;
   padding: 5px;
 }
+/* news sits under the clock, where the eyes already go; at most two at a time */
 .simple-ui:not(.as-hunter) #msgs {
-  bottom: 172px;
+  top: 84px;
+  bottom: auto;
+  left: 50%;
+  width: max-content;
+  max-width: min(520px, 46vw);
+  align-items: center;
+  transform: translateX(-50%);
+}
+.simple-ui:not(.as-hunter) #msgs .msg {
+  align-self: center;
+  padding: 6px 16px;
+  font-size: 14px;
+  border-radius: var(--wob);
+}
+.simple-ui:not(.as-hunter) #msgs .msg:nth-last-child(n + 3) {
+  display: none;
 }
 #pause-ind {
   inset: 0;
@@ -305,9 +321,6 @@ body.simple-ui #objectives {
     width: 108px;
     height: 108px;
   }
-  .simple-ui:not(.as-hunter) #msgs {
-    bottom: 126px;
-  }
   .title-screen .crest,
   .title-screen .seed {
     display: none;
@@ -351,7 +364,12 @@ body.simple-ui #objectives {
     display: none;
   }
   body.simple-ui #objectives {
-    top: 150px;
+    top: 128px;
+  }
+  .simple-ui:not(.as-hunter) #msgs {
+    top: auto;
+    bottom: 176px;
+    max-width: calc(100vw - 24px);
   }
   .title-screen .role {
     width: 88vw;

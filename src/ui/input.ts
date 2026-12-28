@@ -23,6 +23,8 @@ export interface GameHost {
   togglePause(): void;
   toggleMute(): void;
   isOver(): boolean;
+  /** a number key while blessing cards lie open; true when used */
+  blessKey(k: string): boolean;
   /** Show a command's tooltip next to its button, or hide it. */
   showTip(c: CardButton | null, el: HTMLElement | null): void;
 }
@@ -381,7 +383,7 @@ export class Input {
     if (target && target.kind === 'unit' && target.utype === 'hunter') {
       this.g.issue({ t: 'order', unitIds: ids, order: { type: 'attack', targetId: target.id }, queue });
       this.marker(target.x, target.y, '#ff6a6a');
-    } else if (target && target.kind === 'building' && (target.constructing || target.hp < target.maxHp) && units.some((u) => u.utype === 'survivor')) {
+    } else if (target && target.kind === 'building' && target.hp < target.maxHp && units.some((u) => u.utype === 'survivor')) {
       const wardens = units.filter((u) => u.utype === 'survivor').map((u) => u.id);
       this.g.issue({ t: 'order', unitIds: wardens, order: { type: 'repair', targetId: target.id }, queue });
       this.marker(w.x, w.y, '#ffe08a');
@@ -553,6 +555,7 @@ export class Input {
       return;
     }
     if (this.g.isOver()) return;
+    if (!e.ctrlKey && !e.altKey && !e.metaKey && this.g.blessKey(e.key)) return e.preventDefault();
     if (e.repeat && this.steerKeys.has(e.code)) return e.preventDefault(); // a held W must not pick from a menu
     if (this.simple.open && !e.ctrlKey && !e.altKey && (e.key === 'Escape' || this.simple.key(k))) {
       e.preventDefault();

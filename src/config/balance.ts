@@ -4,6 +4,7 @@
  */
 
 import { ALTAR, PHASES } from './lategame';
+import { ladder } from './levels';
 
 export const TILE = 32;
 export const MAP_W = 96;
@@ -41,13 +42,13 @@ export type BuildingType =
   | 'repair'
   | 'lab'
   | 'barracks'
-  | 'altar';
+  | 'altar'
+  | 'mystery';
 
 export interface LevelDef {
   cost: number; // cost to build (index 0) or upgrade into this level
   hp: number;
   armor: number;
-  time: number; // build/upgrade seconds
   reqLab?: number; // tech lab level required
   income?: number; // amber per second
   dmg?: number;
@@ -69,7 +70,6 @@ export interface BuildingDef {
   maxCount?: number;
   category: 'core' | 'eco' | 'wall' | 'tower' | 'support' | 'army';
   levels: LevelDef[];
-  levelNames?: string[];
   projectile?: 'bolt' | 'frost' | 'ember';
 }
 
@@ -82,7 +82,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     vision: 7,
     maxCount: 1,
     category: 'core',
-    levels: [{ cost: 0, hp: 1400, armor: 4, time: 4, income: 1.2 }],
+    levels: [{ cost: 0, hp: 1400, armor: 4, income: 1.2 }],
   },
   harvester: {
     type: 'harvester',
@@ -92,15 +92,14 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     vision: 4,
     maxCount: 6,
     category: 'eco',
-    levelNames: ['涓流', '细泉', '涌泉', '琥珀井', '金脉', '永燃之心'],
-    levels: [
-      { cost: 70, hp: 320, armor: 1, time: 6, income: 1.8 },
-      { cost: 160, hp: 480, armor: 2, time: 7, income: 4.3 },
-      { cost: 380, hp: 720, armor: 3, time: 9, income: 10, reqLab: 1 },
-      { cost: 900, hp: 1080, armor: 4, time: 11, income: 23.4, reqLab: 1 },
-      { cost: 2100, hp: 1600, armor: 5, time: 13, income: 54, reqLab: 2 },
-      { cost: 4900, hp: 2400, armor: 6, time: 15, income: 125, reqLab: 3 },
-    ],
+    levels: ladder([
+      { cost: 70, hp: 320, armor: 1, income: 1.8 },
+      { cost: 190, hp: 480, armor: 2, income: 4.3 },
+      { cost: 455, hp: 720, armor: 3, income: 10, reqLab: 1 },
+      { cost: 1080, hp: 1080, armor: 4, income: 23.4, reqLab: 1 },
+      { cost: 2520, hp: 1600, armor: 5, income: 54, reqLab: 2 },
+      { cost: 5880, hp: 2400, armor: 6, income: 125, reqLab: 3 },
+    ], [0, 4, 8, 12, 16, 19]),
   },
   wall: {
     type: 'wall',
@@ -109,14 +108,13 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     size: 1,
     vision: 2,
     category: 'wall',
-    levelNames: ['木栅', '石墙', '铁箍墙', '黑曜墙', '晶壁'],
-    levels: [
-      { cost: 25, hp: 350, armor: 3, time: 2 },
-      { cost: 100, hp: 900, armor: 6, time: 3 },
-      { cost: 350, hp: 2200, armor: 10, time: 4, reqLab: 1 },
-      { cost: 1050, hp: 5200, armor: 14, time: 5, reqLab: 2 },
-      { cost: 3000, hp: 12000, armor: 18, time: 6, reqLab: 3 },
-    ],
+    levels: ladder([
+      { cost: 25, hp: 350, armor: 3 },
+      { cost: 100, hp: 900, armor: 6 },
+      { cost: 350, hp: 2200, armor: 10, reqLab: 1 },
+      { cost: 1050, hp: 5200, armor: 14, reqLab: 2 },
+      { cost: 3000, hp: 12000, armor: 18, reqLab: 3 },
+    ], [0, 5, 10, 15, 19]),
   },
   gate: {
     type: 'gate',
@@ -125,14 +123,13 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     size: 1,
     vision: 2,
     category: 'wall',
-    levelNames: ['藤门', '石门', '铁门', '黑曜门', '晶门'],
-    levels: [
-      { cost: 35, hp: 260, armor: 3, time: 2 },
-      { cost: 230, hp: 490, armor: 6, time: 3 },
-      { cost: 740, hp: 1200, armor: 10, time: 4, reqLab: 1 },
-      { cost: 2100, hp: 2780, armor: 14, time: 5, reqLab: 2 },
-      { cost: 5950, hp: 6380, armor: 18, time: 6, reqLab: 3 },
-    ],
+    levels: ladder([
+      { cost: 35, hp: 260, armor: 3 },
+      { cost: 230, hp: 490, armor: 6 },
+      { cost: 740, hp: 1200, armor: 10, reqLab: 1 },
+      { cost: 2100, hp: 2780, armor: 14, reqLab: 2 },
+      { cost: 5950, hp: 6380, armor: 18, reqLab: 3 },
+    ], [0, 6, 11, 15, 19]),
   },
   bolt: {
     type: 'bolt',
@@ -142,41 +139,41 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     vision: 7,
     category: 'tower',
     projectile: 'bolt',
-    levels: [
-      { cost: 90, hp: 380, armor: 2, time: 6, dmg: 12, cooldown: 0.8, range: 6 },
-      { cost: 170, hp: 600, armor: 3, time: 7, dmg: 24, cooldown: 0.8, range: 6.3 },
-      { cost: 400, hp: 950, armor: 5, time: 8, dmg: 48, cooldown: 0.75, range: 6.6, reqLab: 1 },
-      { cost: 950, hp: 1500, armor: 7, time: 9, dmg: 95, cooldown: 0.7, range: 7, reqLab: 2 },
-      { cost: 2200, hp: 2300, armor: 9, time: 10, dmg: 190, cooldown: 0.65, range: 7.4, reqLab: 3 },
-    ],
+    levels: ladder([
+      { cost: 90, hp: 380, armor: 2, dmg: 12, cooldown: 0.8, range: 6 },
+      { cost: 215, hp: 600, armor: 3, dmg: 24, cooldown: 0.8, range: 6.3 },
+      { cost: 500, hp: 950, armor: 5, dmg: 48, cooldown: 0.75, range: 6.6, reqLab: 1 },
+      { cost: 1190, hp: 1500, armor: 7, dmg: 95, cooldown: 0.7, range: 7, reqLab: 2 },
+      { cost: 2750, hp: 2300, armor: 9, dmg: 190, cooldown: 0.65, range: 7.4, reqLab: 3 },
+    ], [0, 5, 10, 15, 19]),
   },
   frost: {
     type: 'frost',
     name: '霜塔',
-    desc: '寒霜弹使噬林魔减速，范围溅射。需要书阁1级。',
+    desc: '寒霜弹使噬林魔减速，范围溅射。需要书阁 1 级。',
     size: 2,
     vision: 7,
     category: 'tower',
     projectile: 'frost',
-    levels: [
-      { cost: 220, hp: 450, armor: 3, time: 7, dmg: 10, cooldown: 1.4, range: 6, slow: 0.3, slowTime: 2, splash: 1.5, reqLab: 1 },
-      { cost: 520, hp: 800, armor: 5, time: 8, dmg: 26, cooldown: 1.3, range: 6.5, slow: 0.4, slowTime: 2.4, splash: 1.8, reqLab: 2 },
-      { cost: 1400, hp: 1400, armor: 7, time: 9, dmg: 60, cooldown: 1.2, range: 7, slow: 0.5, slowTime: 2.8, splash: 2, reqLab: 3 },
-    ],
+    levels: ladder([
+      { cost: 220, hp: 450, armor: 3, dmg: 10, cooldown: 1.4, range: 6, slow: 0.3, slowTime: 2, splash: 1.5, reqLab: 1 },
+      { cost: 520, hp: 800, armor: 5, dmg: 26, cooldown: 1.3, range: 6.5, slow: 0.4, slowTime: 2.4, splash: 1.8, reqLab: 2 },
+      { cost: 1400, hp: 1400, armor: 7, dmg: 60, cooldown: 1.2, range: 7, slow: 0.5, slowTime: 2.8, splash: 2, reqLab: 3 },
+    ], [0, 10, 19]),
   },
   lance: {
     type: 'lance',
     name: '焰矛塔',
-    desc: '高单发伤害的反杀之塔。需要书阁2级。',
+    desc: '高单发伤害的反杀之塔。需要书阁 2 级。',
     size: 2,
     vision: 8,
     category: 'tower',
     projectile: 'ember',
-    levels: [
-      { cost: 700, hp: 900, armor: 6, time: 9, dmg: 190, cooldown: 2.0, range: 7.5, reqLab: 2 },
-      { cost: 1600, hp: 1500, armor: 8, time: 10, dmg: 420, cooldown: 1.9, range: 8, reqLab: 2 },
-      { cost: 3800, hp: 2400, armor: 11, time: 12, dmg: 950, cooldown: 1.8, range: 8.5, reqLab: 3 },
-    ],
+    levels: ladder([
+      { cost: 700, hp: 900, armor: 6, dmg: 190, cooldown: 2.0, range: 7.5, reqLab: 2 },
+      { cost: 1600, hp: 1500, armor: 8, dmg: 420, cooldown: 1.9, range: 8, reqLab: 2 },
+      { cost: 3800, hp: 2400, armor: 11, dmg: 950, cooldown: 1.8, range: 8.5, reqLab: 3 },
+    ], [0, 10, 19]),
   },
   repair: {
     type: 'repair',
@@ -187,9 +184,9 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     maxCount: 2,
     category: 'support',
     levels: [
-      { cost: 150, hp: 400, armor: 2, time: 6, heal: 10, healRadius: 5 },
-      { cost: 420, hp: 700, armor: 4, time: 8, heal: 28, healRadius: 5.5, reqLab: 1 },
-      { cost: 1200, hp: 1200, armor: 6, time: 10, heal: 75, healRadius: 6, reqLab: 2 },
+      { cost: 150, hp: 400, armor: 2, heal: 10, healRadius: 5 },
+      { cost: 420, hp: 700, armor: 4, heal: 28, healRadius: 5.5, reqLab: 1 },
+      { cost: 1200, hp: 1200, armor: 6, heal: 75, healRadius: 6, reqLab: 2 },
     ],
   },
   lab: {
@@ -201,9 +198,9 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     maxCount: 1,
     category: 'support',
     levels: [
-      { cost: 260, hp: 600, armor: 3, time: 10 },
-      { cost: 700, hp: 900, armor: 5, time: 14 },
-      { cost: 1700, hp: 1400, armor: 7, time: 18 },
+      { cost: 260, hp: 600, armor: 3 },
+      { cost: 700, hp: 900, armor: 5 },
+      { cost: 1700, hp: 1400, armor: 7 },
     ],
   },
   barracks: {
@@ -214,10 +211,9 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     vision: 6,
     maxCount: 1,
     category: 'army',
-    levelNames: ['兵营', '精锐营地'],
     levels: [
-      { cost: 650, hp: 1800, armor: 6, time: 14, reqLab: 2 },
-      { cost: 1400, hp: 2600, armor: 8, time: 16, reqLab: 3 },
+      { cost: 650, hp: 1800, armor: 6, reqLab: 2 },
+      { cost: 1400, hp: 2600, armor: 8, reqLab: 3 },
     ],
   },
   altar: {
@@ -228,7 +224,16 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
     vision: 8,
     maxCount: 1,
     category: 'core',
-    levels: [{ cost: ALTAR.cost, hp: ALTAR.hp, armor: ALTAR.armor, time: ALTAR.buildTime, reqLab: ALTAR.reqLab }],
+    levels: [{ cost: ALTAR.cost, hp: ALTAR.hp, armor: ALTAR.armor, reqLab: ALTAR.reqLab }],
+  },
+  mystery: {
+    type: 'mystery',
+    name: '盲匣',
+    desc: '押上琥珀赌一座建筑：可能是空的，也可能直接开出高级塔，不受书阁限制。越开越贵，开出的东西也越好。',
+    size: 2,
+    vision: 4,
+    category: 'support',
+    levels: [{ cost: 100, hp: 1, armor: 0 }],
   },
 };
 
@@ -244,6 +249,7 @@ export const BUILD_ORDER: BuildingType[] = [
   'shelter',
   'barracks',
   'altar',
+  'mystery',
 ];
 
 /** Total amber invested in a building up to (and including) a level index. */
@@ -274,6 +280,7 @@ export const SURVIVOR = {
   claimRetry: 3, // seconds between attempts after a refusal (full, too poor)
   safeRespawnDist: 12, // tiles: respawn elsewhere if the hunter is this close to the shelter
   demolishRefund: 0.5,
+  doorRebuildDelay: 8, // seconds before a broken gate can be replaced: building takes no time
   regen: 1.5,
 };
 
@@ -447,7 +454,7 @@ export interface StrategyProfile {
 }
 export const STRATEGIES: Record<string, StrategyProfile> = {
   balanced: { label: '均衡流', hold: 15, towerFactor: 1.0, ecoFirst: false, route: 'balanced', maxHarvesters: 5 },
-  eco: { label: '经济流', hold: 15, towerFactor: 0.85, ecoFirst: true, route: 'eco', maxHarvesters: 6 },
+  eco: { label: '经济流', hold: 17, towerFactor: 1, ecoFirst: true, route: 'eco', maxHarvesters: 6 },
   turret: { label: '炮塔流', hold: 11, towerFactor: 1.7, ecoFirst: false, route: 'turret', maxHarvesters: 4 },
   legion: { label: '军团流', hold: 13, towerFactor: 0.7, ecoFirst: false, route: 'legion', maxHarvesters: 4 },
 };

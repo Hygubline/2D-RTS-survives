@@ -6,6 +6,13 @@ const wrap = (body: string, bg = '#2a2118') =>
 const S = 'stroke="#3d2817" stroke-width="1.8" stroke-linejoin="round"';
 
 export const ICONS: Record<string, string> = {
+  eye: wrap(`<path d="M4 24 Q24 4 44 24 Q24 44 4 24Z" fill="#fff6de" ${S}/><circle cx="24" cy="24" r="9" fill="#f2a93a" ${S}/><circle cx="24" cy="24" r="4" fill="#2a1a0e"/>`),
+  clover: wrap(`<path d="M24 24 Q27 36 33 43" stroke="#3d2817" stroke-width="3" fill="none"/><g fill="#7fae5a" ${S}><circle cx="16" cy="15" r="8.5"/><circle cx="32" cy="15" r="8.5"/><circle cx="16" cy="30" r="8.5"/><circle cx="32" cy="30" r="8.5"/></g><circle cx="24" cy="22.5" r="3" fill="#d9efc0"/>`),
+  coin: wrap(`<ellipse cx="28" cy="26" rx="16" ry="17" fill="#a86a1c" ${S}/><ellipse cx="22" cy="24" rx="16" ry="17" fill="#f5b83a" ${S}/><path d="M22 13 L29 21 L26 35 H18 L15 21Z" fill="#fff0b8" ${S}/>`),
+  mystery: wrap(
+    `<path d="M9 20 H39 L36 41 H12Z" fill="#efe3c6" ${S}/><path d="M7 13 H41 V20 H7Z" fill="#f9f2de" ${S}/><path d="M21 13 H27 V41 H21Z" fill="#ffb02e" ${S}/><path d="M24 13 L14 4 L11 11Z M24 13 L34 4 L37 11Z" fill="#ffb02e" ${S}/>`,
+    '#ffb43a',
+  ),
   harvester: wrap(
     `<ellipse cx="24" cy="36" rx="15" ry="6" fill="#6f5a40" ${S}/><path d="M17 35 L19 18 L24 10 L29 18 L31 35Z" fill="#f5a83a" ${S}/><path d="M19 18 L24 10 L24 35Z" fill="#ffe7a8" opacity=".6"/><path d="M11 35 L15 24 L18 35Z" fill="#e08a24" ${S}/><path d="M30 35 L34 26 L37 35Z" fill="#e08a24" ${S}/><circle cx="24" cy="22" r="10" fill="#ffc35a" opacity=".18"/>`,
     '#ffb43a',

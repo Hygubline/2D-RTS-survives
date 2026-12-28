@@ -1,5 +1,6 @@
 import { BUILDINGS, DT, TILE } from '../config/balance';
-import { ALTAR, ARMY, effectiveIncome, perkAt } from '../config/lategame';
+import { BLESS, blessMod } from '../config/blessings';
+import { ALTAR, ARMY, perkAt } from '../config/lategame';
 import { tileCenter } from './grid';
 import { nearestPassable } from './pathfinding';
 import { factionOf, type Building, type Projectile, type Unit, type World } from './types';
@@ -11,19 +12,20 @@ import {
   getEntity,
   hunterUnits,
   msg,
+  playerIncome,
   playerRawIncome,
   recomputeLab,
   spawnUnit,
   survivorPlayers,
 } from './world';
 
-function finishUpgrade(world: World, b: Building): void {
+/** Raise a building by `steps` levels at once. It keeps its damage share. */
+export function raiseLevel(world: World, b: Building, steps: number): void {
   const def = BUILDINGS[b.btype];
   const ratio = b.hp / b.maxHp;
   const before = perkAt(b.btype, b.level);
   const incBefore = def.levels[b.level].income ?? 0;
-  b.level++;
-  b.upgrading = null;
+  b.level += steps;
   b.maxHp = def.levels[b.level].hp;
   b.hp = Math.max(b.hp, b.maxHp * ratio);
   const c = buildingCenter(b);
@@ -37,24 +39,21 @@ function finishUpgrade(world: World, b: Building): void {
 
 export function updateBuildings(world: World): void {
   const hunters = hunterUnits(world);
-  // snowball control: each player's income above the soft cap is only partly effective
+  // snowball control (income above the soft cap is only partly effective) and income blessings
   const efficiency = new Map<number, number>();
   for (const p of survivorPlayers(world)) {
     const raw = playerRawIncome(world, p.id);
-    efficiency.set(p.id, raw > 0 ? effectiveIncome(raw) / raw : 1);
+    efficiency.set(p.id, raw > 0 ? playerIncome(world, p.id) / raw : 1);
   }
   for (const b of world.buildings.values()) {
     if (!b.alive) continue;
     b.fireAnim = Math.max(0, b.fireAnim - DT);
     if (b.silenceT > 0) b.silenceT -= DT;
-    if (b.constructing) continue;
     const def = BUILDINGS[b.btype];
     const lv = def.levels[b.level];
-
-    if (b.upgrading) {
-      b.upgrading.progress += DT / b.upgrading.time;
-      if (b.upgrading.progress >= 1) finishUpgrade(world, b);
-    }
+    const held = world.players[b.owner].blessings;
+    const moss = blessMod(held, 'moss');
+    if (moss > 0) b.hp = Math.min(b.maxHp, b.hp + b.maxHp * moss * DT);
 
     if (lv.income) {
       const p = world.players[b.owner];
@@ -81,7 +80,7 @@ export function updateBuildings(world: World): void {
       let bd = Infinity;
       for (const hu of hunters) {
         const d = Math.hypot(hu.x - c.x, hu.y - c.y);
-        if (d <= (lv.range ?? 6) * TILE + hu.radius && d < bd) {
+        if (d <= ((lv.range ?? 6) + blessMod(held, 'range')) * TILE + hu.radius && d < bd) {
           bd = d;
           hunter = hu;
         }
@@ -89,7 +88,7 @@ export function updateBuildings(world: World): void {
       if (hunter) {
         b.aim = Math.atan2(hunter.y - c.y, hunter.x - c.x);
         if (b.attackCd <= 0) {
-          b.attackCd = lv.cooldown ?? 1;
+          b.attackCd = (lv.cooldown ?? 1) / (1 + blessMod(held, 'towerRate'));
           b.fireAnim = 0.2;
           const shots = perkAt(b.btype, b.level)?.multishot ?? 1;
           for (let i = 0; i < shots; i++) fire(world, b, hunter, i, shots);
@@ -103,7 +102,7 @@ function heal(world: World, b: Building, rate: number, radius: number): void {
   const c = buildingCenter(b);
   const r = radius * TILE;
   for (const o of world.buildings.values()) {
-    if (o.constructing || o.hp >= o.maxHp) continue;
+    if (o.hp >= o.maxHp) continue;
     if (distToBuilding(c.x, c.y, o) > r) continue;
     o.hp = Math.min(o.maxHp, o.hp + rate * DT);
   }
@@ -154,6 +153,9 @@ function fire(world: World, b: Building, target: Unit, index: number, shots: num
   const def = BUILDINGS[b.btype];
   const lv = def.levels[b.level];
   const perk = perkAt(b.btype, b.level);
+  const held = world.players[b.owner].blessings;
+  const crit = blessMod(held, 'crit');
+  const boost = (1 + blessMod(held, 'towerDmg')) * (crit > 0 && world.rng.next() < crit ? BLESS.critMult : 1);
   const c = buildingCenter(b);
   const ptype = def.projectile ?? 'bolt';
   const variant: Projectile['variant'] = perk?.meteor ? 'meteor' : perk?.mark ? 'mark' : perk?.armorPierce ? 'pierce' : '';
@@ -174,7 +176,7 @@ function fire(world: World, b: Building, target: Unit, index: number, shots: num
     tx: target.x,
     ty: target.y,
     speed: variant === 'meteor' ? 520 : ptype === 'ember' ? 380 : ptype === 'frost' ? 360 : 620,
-    dmg: (lv.dmg ?? 0) * (perk?.multishot ? (perk.shotDmg ?? 1) : 1),
+    dmg: (lv.dmg ?? 0) * (perk?.multishot ? (perk.shotDmg ?? 1) : 1) * boost,
     slow: lv.slow ?? 0,
     slowTime: lv.slowTime ?? 0,
     splash: ((perk?.meteor?.splash ?? lv.splash) ?? 0) * TILE,
@@ -216,10 +218,16 @@ function impact(world: World, p: Projectile): void {
   const t = getEntity(world, p.targetId);
   emit(world, { e: 'impact', x: p.x, y: p.y, ptype: p.ptype, variant: p.variant, level: p.level, splash: p.splash });
   if (p.splash > 0) {
-    for (const hunter of hunterUnits(world)) if (Math.hypot(hunter.x - p.x, hunter.y - p.y) <= p.splash + hunter.radius) applyHit(world, hunter, p, src);
+    const hit = hunterUnits(world).filter((h) => Math.hypot(h.x - p.x, h.y - p.y) <= p.splash + h.radius);
+    // one shot counts once, however many it catches: otherwise two hunters side by side
+    // would share the count and the freeze would always fall on the same one
+    if (hit.length && src?.kind === 'building') src.hits++;
+    for (const h of hit) applyHit(world, h, p, src);
     return;
   }
-  if (t && t.alive && t.kind === 'unit') applyHit(world, t, p, src);
+  if (!t || !t.alive || t.kind !== 'unit') return;
+  if (src?.kind === 'building') src.hits++;
+  applyHit(world, t, p, src);
 }
 
 function applyHit(world: World, t: Unit, p: Projectile, src: ReturnType<typeof getEntity> | null): void {
@@ -232,7 +240,6 @@ function applyHit(world: World, t: Unit, p: Projectile, src: ReturnType<typeof g
     t.slowTimer = p.slowTime;
   }
   if (b && perk) {
-    b.hits++;
     if (perk.mark) {
       s.markStacks = Math.min(perk.mark.max, (s.markT > 0 ? s.markStacks : 0) + 1);
       s.markT = perk.mark.time;

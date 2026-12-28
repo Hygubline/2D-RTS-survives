@@ -1,0 +1,234 @@
+/* Blessing cards (lower middle) and the row of blessings held (above the minimap). */
+#bless {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 6;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 8px 12px 12px;
+  color: var(--ink);
+  border-radius: var(--wob);
+  background: var(--grain), #fffaf0;
+  border: 2.5px solid var(--ink);
+  box-shadow: var(--print);
+  transform: translateX(-50%);
+  user-select: none;
+}
+#bless[hidden],
+#bless.folded :is(.bl-cards, .bl-time) {
+  display: none;
+}
+#bless.folded {
+  padding-bottom: 8px;
+}
+#bless header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#bless header b {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 21px;
+}
+.bl-left {
+  font-family: var(--num);
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.bl-fold {
+  margin-left: auto;
+  min-height: 34px;
+  padding: 0 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink-2);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.bl-time {
+  height: 5px;
+  margin: 2px 0 10px;
+  border-radius: 3px;
+  background: var(--paper-3);
+  overflow: hidden;
+}
+.bl-time i {
+  display: block;
+  height: 100%;
+  background: var(--honey-2);
+}
+.bl-cards {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(3, 158px);
+}
+.bl-cards button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 3px;
+  padding: 7px 10px 11px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 2.5px solid var(--ink);
+  border-radius: 14px 11px 15px 12px;
+  box-shadow: var(--print-s);
+  cursor: pointer;
+  touch-action: manipulation;
+  animation: blDeal 0.32s calc(var(--i) * 0.11s) cubic-bezier(0.2, 1.3, 0.5, 1) backwards;
+}
+.bl-cards button > * {
+  pointer-events: none;
+}
+.bl-cards button:hover {
+  transform: translateY(-4px);
+}
+.bl-cards button:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+.bl-cards .rare {
+  background: #ffedb8;
+}
+.bl-cards .epic {
+  background: var(--honey-2);
+}
+.bl-cards em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.bl-cards .epic em {
+  color: var(--ink);
+}
+.bl-cards svg {
+  width: 48px;
+  height: 48px;
+}
+.bl-cards b {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.bl-cards span {
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+body.ink :is(#bless, #blessings) svg {
+  filter: grayscale(1) contrast(1.3);
+}
+body.ink :is(#bless, #blessings) .ic-income svg {
+  filter: grayscale(1) brightness(0.3) contrast(1.4);
+}
+/* the icon set's shaded backdrop is meant for dark buttons */
+:is(#bless, #blessings) svg > rect:first-of-type {
+  display: none;
+}
+@keyframes blDeal {
+  from {
+    opacity: 0;
+    transform: translateY(46px) rotate(5deg);
+  }
+}
+
+#blessings {
+  position: absolute;
+  left: 14px;
+  bottom: 172px;
+  z-index: 4;
+  display: flex;
+  gap: 5px;
+}
+#blessings button {
+  width: 32px;
+  height: 32px;
+  padding: 2px;
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 10px 8px 11px 9px;
+  box-shadow: var(--print-s);
+  cursor: pointer;
+}
+#blessings svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#blessings .rare {
+  background: #ffedb8;
+}
+#blessings .epic {
+  background: var(--honey-2);
+}
+
+/* the classic console fills the lower edge */
+body:not(.simple-ui) #bless {
+  bottom: 198px;
+}
+body:not(.simple-ui) #blessings {
+  left: 14px;
+  top: 340px;
+  bottom: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bl-cards button {
+    animation: none;
+  }
+}
+@media (max-height: 520px) {
+  #blessings {
+    bottom: 130px;
+  }
+  .bl-cards svg {
+    width: 30px;
+    height: 30px;
+  }
+}
+/* narrow screens: over the minimap's height, cards share the width */
+@media (max-width: 860px) {
+  #bless {
+    padding: 6px 8px 9px;
+  }
+  .bl-cards {
+    gap: 6px;
+    grid-template-columns: repeat(3, minmax(0, 158px));
+  }
+  .bl-cards button {
+    padding: 5px 5px 8px;
+  }
+  .bl-cards b {
+    font-size: 17px;
+  }
+  .bl-cards span {
+    font-size: 12px;
+  }
+}
+@media (max-width: 620px) {
+  #bless {
+    width: calc(100vw - 16px);
+  }
+  .simple-ui:not(.as-hunter):has(#bless:not([hidden], .folded)) #msgs {
+    bottom: 282px;
+  }
+  .simple-ui:not(.as-hunter) #bless.folded {
+    width: auto;
+    right: 8px;
+    left: auto;
+    transform: none;
+  }
+  #blessings {
+    left: auto;
+    right: 12px;
+    top: 128px;
+    bottom: auto;
+    flex-direction: column;
+  }
+}

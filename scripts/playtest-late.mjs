@@ -99,9 +99,8 @@ const calm = () => ev(() => {
   }
 });
 await calm();
-await ev(() => { for (const b of window.__debug.world().buildings.values()) if (b.owner === 0 && b.btype === 'barracks' && b.constructing) Object.assign(b, { constructing: false, progress: 1, hp: b.maxHp }); });
 // select barracks by clicking it, train 2 rangers + 1 guard via hotkeys
-const bar = await ev(() => { const b = [...window.__debug.world().buildings.values()].find((b) => b.owner === 0 && b.btype === 'barracks'); return b && { id: b.id, done: !b.constructing }; });
+const bar = await ev(() => { const b = [...window.__debug.world().buildings.values()].find((b) => b.owner === 0 && b.btype === 'barracks'); return b && { id: b.id }; });
 console.log('barracks', JSON.stringify(bar));
 if (bar) {
   const bs = await ev((id) => { const b = window.__debug.world().buildings.get(id); window.__debug.centerOn((b.tx + 1.5) * 32, (b.ty + 1.5) * 32); return window.__debug.buildingScreen(id); }, bar.id);
@@ -139,8 +138,9 @@ if (bar) {
     await page.mouse.down();
     await page.mouse.move(Math.max(...xs) + 30, Math.max(...ys) + 30, { steps: 5 });
     await page.mouse.up();
-    const sel2 = await ev(() => window.__debug.state().selection.length);
-    check('box select grabs the whole army', sel2 === army.length, `${sel2}/${army.length}`);
+    // the warden may stand inside the box too; nothing else may join
+    const sel2 = await ev(() => window.__debug.state().selection.map((id) => ({ id, u: window.__debug.world().units.get(id) })).map(({ id, u }) => ({ id, own: u?.owner === 0, t: u?.utype })));
+    check('box select grabs the whole army', army.every((a) => sel2.some((o) => o.id === a.id)) && sel2.every((o) => o.own) && sel2.length <= army.length + 1, sel2.map((o) => o.t).join(' '));
     await shot('10-army-selected');
     await page.keyboard.press('q');
     const hpos = await ev(() => { const w = window.__debug.world(); const h = w.units.get(w.players[w.hunterPlayerIds[0]].unitId); return h ? { x: h.x, y: h.y } : { x: w.lair.x * 32, y: w.lair.y * 32 }; });
@@ -163,7 +163,7 @@ if (bar) {
 const j15 = await jump(10, 'turret', 1909);
 const s15 = await summary();
 check('dev jump reaches 10:00', /已到 10:00/.test(j15), j15);
-check('turret route has tier-perk towers by 10:00', /bolt[3-5]|frost[2-3]|lance[2-3]/.test(s15.buildings), s15.buildings);
+check('turret route has tier-perk towers by 10:00', /(bolt|frost|lance)([5-9]|1\d|20)/.test(s15.buildings), s15.buildings);
 const towerSpot = await ev(() => {
   const w = window.__debug.world();
   const t = [...w.buildings.values()].filter((b) => ['bolt', 'frost', 'lance'].includes(b.btype)).sort((a, b) => b.level - a.level)[0];
@@ -175,18 +175,18 @@ if (towerSpot) await look('15-towers', towerSpot.x, towerSpot.y);
 // put a hunter next to a tower whose perk applies a status, so perks are exercised regardless of AI routing
 const statusTower = await ev(() => import('/src/config/lategame.ts').then((m) => {
   const w = window.__debug.world();
-  const hasStatus = (b) => { const p = m.perkAt(b.btype, b.level); return !b.constructing && p && (p.mark || p.freezeEvery || p.burn); };
-  let t = [...w.buildings.values()].find(hasStatus);
-  // no perk tower yet in this AI-built base: raise a frost tower to its first perk (freeze)
-  if (!t) { t = [...w.buildings.values()].find((b) => b.btype === 'frost' && !b.constructing); if (t) t.level = Math.max(t.level, 1); }
+  const hasStatus = (b) => { const p = m.perkAt(b.btype, b.level); return p && (p.mark || p.freezeEvery || p.burn); };
+  // take the strongest one; its first freeze perk is rare and short, so give it at least the second
+  const t = [...w.buildings.values()].filter((b) => hasStatus(b) || b.btype === 'frost').sort((a, b) => b.level - a.level)[0];
+  if (t) t.level = Math.max(t.level, 9);
   return t ? { x: (t.tx + 1) * 32, y: (t.ty + 1) * 32, desc: `${t.btype}${t.level + 1}` } : null;
 }));
 console.log('status tower', statusTower?.desc);
 if (statusTower) await ev((t) => { const w = window.__debug.world(); const h = [...w.units.values()].find((u) => u.alive && u.utype === 'hunter'); if (h) { h.x = h.px = t.x + 64; h.y = h.py = t.y + 40; h.orders = []; h.path = []; h.hp = 1e6; } }, statusTower);
 let saw = false;
-for (let i = 0; i < 120 && !saw; i++) {
+for (let i = 0; i < 300 && !saw; i++) {
   await ev(() => { const w = window.__debug.world(); for (const u of w.units.values()) if (u.alive && u.utype === 'hunter') u.hp = 1e6; }); // clamped to max hp on the next tick
-  await ev(() => window.__debug.fastForward(1));
+  await ev(() => window.__debug.fastForward(0.25)); // a freeze lasts about a second
   saw = await ev(() => {
     const w = window.__debug.world();
     return w.hunterPlayerIds.some((id) => {
@@ -201,7 +201,7 @@ if (hp) await look('15-hunter-statuses', hp.x, hp.y - 40);
 
 // ---- 12 minutes (Blood Moon start), eco route: blood moon, altar
 // turret bases survive longest, so this route reliably reaches the Blood Moon
-const j20 = await jump(12.1, 'turret');
+const j20 = await jump(12.1, 'turret', 1017); // a seed still undecided then; find others with scripts/dev/find-seed.ts
 const s20 = await summary();
 check('dev jump to 12:06 lands in an undecided Blood Moon', s20.bloodMoon && s20.phaseChip.startsWith('血月'), `${j20} / ${s20.phaseChip}`);
 check('hunter has evolved by the Blood Moon', s20.hunter.evolved, `lv${s20.hunter.lv}`);

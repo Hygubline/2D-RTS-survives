@@ -77,14 +77,14 @@ describe('walking with direction keys', () => {
   it('pacing the own room keeps the building jobs; leaving drops them', () => {
     const { w, u } = world();
     const g = w.groves[0];
-    w.players[0].amber = 5000;
+    w.players[0].amber = 100; // enough for one tower: the second job waits for income
     place(u, (g.cx + 0.5) * TILE, (g.cy + 0.5) * TILE);
     stepWorld(w);
     for (const c of freeCells(w, g).slice(0, 2)) applyCommand(w, 0, { t: 'order', unitIds: [u.id], order: { type: 'build', btype: 'bolt', tx: c.x, ty: c.y }, queue: true });
     const d = out(g);
     steer(w, -d.x, -d.y);
     run(w, 1);
-    expect(u.orders.filter((o) => o.type === 'build').length).toBe(2);
+    expect(u.orders.filter((o) => o.type === 'build').length).toBe(1);
     expect([...w.buildings.values()].filter((b) => b.btype === 'bolt').length).toBe(1);
     place(u, (g.door.x + 0.5 + d.x * 2) * TILE, (g.door.y + 0.5 + d.y * 2) * TILE);
     steer(w, d.x, d.y);

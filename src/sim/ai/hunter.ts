@@ -69,7 +69,6 @@ export function siegeCost(world: World, h: Unit): CostFn {
 function towerThreat(world: World, x: number, y: number, hunterArmor: number): number {
   let dps = 0;
   for (const b of world.buildings.values()) {
-    if (b.constructing) continue;
     const lv = BUILDINGS[b.btype].levels[b.level];
     if (!lv.dmg || !lv.range) continue;
     const c = buildingCenter(b);
@@ -165,11 +164,10 @@ function chooseTarget(world: World, h: Unit, m: HunterMemory, taken: Set<number>
     if (b.btype === 'harvester') value = 14 + investedValue(b.btype, b.level) / 35;
     else if (b.btype === 'shelter') value = 18;
     else if (b.btype === 'lab') value = 16 + b.level * 8;
-    else if (def.category === 'tower') value = 8 + b.level * 3;
+    else if (def.category === 'tower') value = 8 + b.level * 0.65;
     else if (b.btype === 'repair') value = 10;
     else if (b.btype === 'barracks') value = 22;
     else if (b.btype === 'altar') value = 40 * ALTAR.hunterPriority;
-    if (b.constructing) value *= 1.3;
     blds.push({ e: b, value: value / Math.max(1, Math.hypot(buildingCenter(b).x - h.x, buildingCenter(b).y - h.y) / (TILE * 12)) });
   }
   blds.sort((a, b) => b.value - a.value);

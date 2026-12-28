@@ -3,6 +3,7 @@ import { BLOOD_MOON, EVOLUTION, PHASES, ALTAR } from '../config/lategame';
 import { tickSkills } from './hunterSkills';
 import { runHunterAI } from './ai/hunter';
 import { runSurvivorAI } from './ai/survivor';
+import { updateBlessings } from './blessings';
 import { updateBuildings, updateProjectiles } from './buildings';
 import { updateClaims } from './claim';
 import { applyCommands } from './commands';
@@ -107,7 +108,7 @@ function updateLifecycle(world: World): void {
     let sx = world.plaza.x;
     let sy = world.plaza.y;
     for (const b of world.buildings.values())
-      if (b.owner === p.id && b.btype === 'shelter' && !b.constructing) {
+      if (b.owner === p.id && b.btype === 'shelter') {
         const c = buildingCenter(b);
         sx = Math.floor(c.x / TILE);
         sy = Math.floor(c.y / TILE);
@@ -164,6 +165,7 @@ export function stepWorld(world: World, opts: StepOptions = { ai: true }): void 
   updatePhases(world);
   updateLifecycle(world);
   tickSkills(world);
+  updateBlessings(world);
   if (opts.ai) {
     runHunterAI(world);
     runSurvivorAI(world);

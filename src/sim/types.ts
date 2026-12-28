@@ -1,3 +1,5 @@
+import type { BlessingId } from '../config/blessings';
+import type { BoxRarity } from '../config/blindbox';
 import type { BuildingType, ItemSlot } from '../config/balance';
 import type { ArmyType, HunterSkill } from '../config/lategame';
 import type { Grid } from './grid';
@@ -24,7 +26,7 @@ export type Order =
   | { type: 'move'; x: number; y: number }
   | { type: 'attackMove'; x: number; y: number }
   | { type: 'attack'; targetId: number }
-  | { type: 'build'; btype: BuildingType; tx: number; ty: number; siteId?: number; waitT?: number }
+  | { type: 'build'; btype: BuildingType; tx: number; ty: number; waitT?: number }
   | { type: 'repair'; targetId: number };
 
 /** Combat statuses (mostly applied to the hunter by tower perks). */
@@ -89,9 +91,6 @@ export interface Building {
   level: number;
   hp: number;
   maxHp: number;
-  constructing: boolean;
-  progress: number; // 0..1 for construction
-  upgrading: { progress: number; time: number } | null;
   attackCd: number;
   aim: number; // turret head angle
   alive: boolean;
@@ -167,6 +166,15 @@ export interface Player {
   strategy: string;
   deaths: number;
   sheltersBuilt: number;
+  /** blind boxes opened so far: sets the price of the next one */
+  boxesOpened: number;
+  /** boxes that cost nothing, and boxes that are at least rare */
+  freeBoxes: number;
+  luckyBoxes: number;
+  /** lasting blessings held */
+  blessings: BlessingId[];
+  /** cards on the table, waiting for a choice */
+  offer: { cards: BlessingId[]; since: number; until: number } | null;
   /** world time from which this warden may take a room (again) */
   claimAt: number;
   aiState?: Record<string, unknown>;
@@ -190,6 +198,8 @@ export interface Grove {
   /** the only way in: one tile, closed by one gate */
   door: Point;
   interior: Point[];
+  /** world time before which a broken gate cannot be replaced */
+  doorLockedUntil: number;
   claimedBy: number; // owner, or the AI warden on its way here; -1 if nobody
 }
 
@@ -204,6 +214,10 @@ export type GameEvent =
   | { e: 'death'; x: number; y: number; utype: UnitType; owner: number }
   | { e: 'destroyed'; x: number; y: number; btype: BuildingType; size: number; owner: number }
   | { e: 'built'; x: number; y: number; btype: BuildingType; owner: number }
+  /** a blind box was opened; btype null = empty */
+  | { e: 'box'; x: number; y: number; owner: number; rarity: BoxRarity; btype: BuildingType | null; level: number; id: number; refund: number }
+  | { e: 'blessOffer'; player: number }
+  | { e: 'blessed'; player: number; id: BlessingId }
   | { e: 'levelup'; x: number; y: number; id: number; perk?: string; income?: number }
   | { e: 'msg'; text: string; player: number; tone: 'info' | 'warn' | 'bad' | 'good' }
   | { e: 'banner'; text: string; sub: string; tone: 'good' | 'bad' | 'epic' }

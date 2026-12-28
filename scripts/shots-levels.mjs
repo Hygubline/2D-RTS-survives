@@ -1,4 +1,4 @@
-// Every building at every level side by side, plus the household crests. Usage: URL=http://localhost:5199/ node scripts/shots-levels.mjs
+// The buildings without twenty levels (see shots-buildings.mjs for those), plus the household crests. Usage: URL=http://localhost:5199/ node scripts/shots-levels.mjs
 import { chromium } from 'playwright';
 const B = process.env.URL ?? 'http://localhost:5199/';
 const browser = await chromium.launch();
@@ -17,7 +17,7 @@ await page.evaluate(async () => {
   const x = c.getContext('2d');
   x.fillStyle = document.body.classList.contains('ink') ? '#e6dcc4' : '#9cc46a';
   x.fillRect(0, 0, 1300, 1250);
-  ['harvester', 'bolt', 'frost', 'lance', 'wall', 'gate', 'repair', 'lab'].forEach((t, row) =>
+  ['repair', 'lab', 'barracks', 'altar', 'mystery'].forEach((t, row) =>
     BUILDINGS[t].levels.forEach((_, lv) => {
       const s = m.buildingSprite(t, lv, '#4a80c0', t === 'wall' || t === 'gate' ? 10 : 0);
       const z = 0.72;

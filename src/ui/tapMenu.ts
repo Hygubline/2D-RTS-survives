@@ -1,6 +1,8 @@
 import type { CardButton } from './commands';
+import { BUILDINGS, type BuildingType } from '../config/balance';
+import { buildingThumb } from '../render/thumb';
 import { ICONS } from './icons';
-import type { MenuModel } from './tapModel';
+import type { MenuModel, StatChange } from './tapModel';
 
 /** The little paper menu that pops up next to a tapped tile or building. */
 export class TapMenu {
@@ -36,12 +38,23 @@ export class TapMenu {
   /** Show or refresh the menu. Buttons are rebuilt only when they change, so clicks never get lost. */
   render(m: MenuModel, x: number, top: number, bottom: number): void {
     this.entries = m.entries;
-    const sig = `${m.title}|${m.entries.map((e) => `${e.action},${e.enabled},${e.cost},${e.label},${e.reason}`).join(';')}`;
+    // rebuild only when the set of buttons changes; prices and labels are patched inside them
+    const sig = `${m.art ? 'own' : 'pick'}|${m.entries.map((e) => e.action).join(';')}`;
     if (sig !== this.sig) {
       this.sig = sig;
       this.onHover(null, null);
-      this.el.innerHTML = `<header><b>${m.title}</b><em></em></header><div class="tm-hp"><i></i></div><div class="tm-grid n${Math.min(4, m.entries.length)}">${m.entries.map(entryHtml).join('')}</div>`;
+      this.el.className = m.art ? 'own' : 'pick';
+      this.el.innerHTML = `<header></header><div class="tm-hp"><i></i></div><div class="tm-stats"></div><div class="tm-grid n${Math.min(4, m.entries.length)}">${m.entries.map((e, i) => `<button data-i="${i}" data-action="${e.action}"></button>`).join('')}</div><p class="tm-note"></p>`;
     }
+    patch(this.el.querySelector('header')!, headHtml(m));
+    patch(this.el.querySelector('.tm-stats')!, (m.stats ?? []).map(statHtml).join(''));
+    patch(this.el.querySelector('.tm-note')!, m.note ?? '');
+    this.el.querySelectorAll<HTMLButtonElement>('.tm-grid button').forEach((el, i) => {
+      const c = m.entries[i];
+      const cls = `${kindOf(c.action)}${c.enabled ? '' : ' off'}`;
+      if (el.className !== cls) el.className = cls;
+      patch(el, entryHtml(c));
+    });
     const status = this.el.querySelector('em')!;
     if (status.textContent !== m.status) status.textContent = m.status;
     const hp = this.el.querySelector<HTMLElement>('.tm-hp')!;
@@ -72,8 +85,34 @@ export class TapMenu {
   }
 }
 
-function entryHtml(c: CardButton, i: number): string {
-  const cost = c.cost ? `<span class="tm-cost${c.reason === '琥珀不足' ? ' bad' : ''}">${ICONS.amber}${c.cost}</span>` : '';
+/** Write only what changed: a button keeps its identity between press and release. */
+function patch(el: Element, html: string): void {
+  const box = el as Element & { shown?: string };
+  if (box.shown === html) return;
+  box.shown = html;
+  el.innerHTML = html;
+}
+
+function headHtml(m: MenuModel): string {
+  if (!m.art) return `<b>${m.title}</b><em></em>`;
+  const max = BUILDINGS[m.art.btype].levels.length;
+  const steps = max > 3 ? `<div class="tm-lv">${Array.from({ length: max }, (_, i) => `<i class="${i <= m.art!.level ? 'on' : ''}${(i + 1) % 5 ? '' : ' key'}"></i>`).join('')}</div>` : '';
+  return `<img alt="" src="${buildingThumb(m.art.btype, m.art.level)}"><div><b>${m.title}</b><em></em>${steps}</div>`;
+}
+
+const statHtml = (s: StatChange): string => `<span>${s.label}<b>${s.now}</b>${s.next ? `<i>→</i><b class="up">${s.next}</b>` : ''}</span>`;
+
+/** main = the one thing most taps want; pick = a picture card; small = the rest */
+function kindOf(action: string): string {
+  if (action === 'upgrade') return 'main';
+  if (action === 'tap:upgradeMax' || action === 'tap:upgradeAll') return 'wide';
+  return action.startsWith('build:') || action.startsWith('train:') ? 'pick' : 'small';
+}
+
+function entryHtml(c: CardButton): string {
+  const cost = c.cost && !(!c.enabled && c.reason !== '琥珀不足') ? `<span class="tm-cost${c.reason === '琥珀不足' ? ' bad' : ''}">${ICONS.amber}${c.cost}</span>` : '';
   const why = !c.enabled && c.reason && c.reason !== '琥珀不足' ? `<small>${c.reason}</small>` : '';
-  return `<button data-i="${i}" data-action="${c.action}" class="${c.enabled ? '' : 'off'}">${c.icon}<b>${c.label}</b>${cost}${why}</button>`;
+  const art = c.action.startsWith('build:') ? `<img alt="" src="${buildingThumb(c.action.slice(6) as BuildingType, 0)}">` : c.icon;
+  const hint = c.hint && !why ? `<small class="hint">${c.hint}</small>` : '';
+  return `${art}<b>${c.label}</b>${hint}${cost}${why}`;
 }

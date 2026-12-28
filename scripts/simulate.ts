@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { armorMultiplier, BUILDINGS, STRATEGIES } from '../src/config/balance';
+import { BLESS, blessMod } from '../src/config/blessings';
 import { ECON, PHASES, perkAt } from '../src/config/lategame';
 import { stepWorld } from '../src/sim/step';
 import { homeOf, roomCapacity } from '../src/sim/home';
@@ -67,6 +68,10 @@ let evolvedN = 0;
 let altarBuilt = 0;
 const t0 = Date.now();
 
+/** what blessings add to tower damage per second */
+const blessed = (held: Parameters<typeof blessMod>[0]): number =>
+  (1 + blessMod(held, 'towerRate')) * (1 + blessMod(held, 'towerDmg')) * (1 + blessMod(held, 'crit') * (BLESS.critMult - 1));
+
 function snapshot(w: World, i: number): void {
   // the strongest hunter of the pack
   const top = w.hunterPlayerIds.map((id) => w.players[id]).reduce((a, b) => (b.hunter!.level > a.hunter!.level ? b : a));
@@ -77,9 +82,9 @@ function snapshot(w: World, i: number): void {
   const perOwner = new Map<number, number>();
   for (const b of w.buildings.values()) {
     const lv = BUILDINGS[b.btype].levels[b.level];
-    if (b.constructing || !lv.dmg) continue;
+    if (!lv.dmg) continue;
     const perk = perkAt(b.btype, b.level);
-    const dps = (lv.dmg / (lv.cooldown ?? 1)) * (perk?.multishot ? perk.multishot * (perk.shotDmg ?? 1) : 1);
+    const dps = (lv.dmg / (lv.cooldown ?? 1)) * (perk?.multishot ? perk.multishot * (perk.shotDmg ?? 1) : 1) * blessed(w.players[b.owner].blessings);
     perOwner.set(b.owner, (perOwner.get(b.owner) ?? 0) + dps);
   }
   const towerDps = Math.max(0, ...perOwner.values());

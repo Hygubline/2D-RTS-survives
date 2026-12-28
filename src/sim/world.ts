@@ -1,3 +1,5 @@
+import { blessMod } from '../config/blessings';
+import { boxPrice } from '../config/blindbox';
 import {
   armorMultiplier,
   BUILDINGS,
@@ -135,6 +137,11 @@ function makePlayer(id: number, faction: 'survivor' | 'hunter'): Player {
     strategy: 'balanced',
     deaths: 0,
     sheltersBuilt: 0,
+    boxesOpened: 0,
+    freeBoxes: 0,
+    luckyBoxes: 0,
+    blessings: [],
+    offer: null,
     claimAt: 0,
     stats: { incomeSamples: [], hunterDamage: 0, armyTrained: 0 },
   };
@@ -226,7 +233,7 @@ export function unitStats(world: World, u: Pick<Unit, 'utype' | 'elite' | 'owner
       maxHp: SURVIVOR.hp,
       dmg: SURVIVOR.dmg,
       armor: SURVIVOR.armor,
-      speed: SURVIVOR.speed,
+      speed: SURVIVOR.speed * (1 + blessMod(world.players[u.owner].blessings, 'speed')),
       regen: SURVIVOR.regen,
       cooldown: SURVIVOR.cooldown,
       range: SURVIVOR.range * TILE,
@@ -348,19 +355,19 @@ export function playerBuildings(world: World, owner: number): Building[] {
 export function playerRawIncome(world: World, owner: number): number {
   let inc = 0;
   for (const b of world.buildings.values()) {
-    if (b.owner !== owner || b.constructing) continue;
+    if (b.owner !== owner) continue;
     inc += BUILDINGS[b.btype].levels[b.level].income ?? 0;
   }
   return inc;
 }
 
-/** Effective income after the soft cap (what the player actually receives). */
+/** Effective income after the soft cap and blessings (what the player actually receives). */
 export function playerIncome(world: World, owner: number): number {
-  return effectiveIncome(playerRawIncome(world, owner));
+  return effectiveIncome(playerRawIncome(world, owner)) * (1 + blessMod(world.players[owner].blessings, 'income'));
 }
 
 export function armyCap(world: World, owner: number): number {
-  for (const b of world.buildings.values()) if (b.owner === owner && b.btype === 'barracks' && !b.constructing && b.level >= 1) return ARMY_RULES.popCapElite;
+  for (const b of world.buildings.values()) if (b.owner === owner && b.btype === 'barracks' && b.level >= 1) return ARMY_RULES.popCapElite;
   return ARMY_RULES.popCap;
 }
 
@@ -374,6 +381,7 @@ export function armyCount(world: World, owner: number): number {
 // ---------- rules (shared by sim validation and UI pre-checks) ----------
 
 export function buildCost(world: World, player: Player, btype: BuildingType): number {
+  if (btype === 'mystery') return player.freeBoxes > 0 ? 0 : boxPrice(player.boxesOpened);
   if (btype === 'shelter') return player.sheltersBuilt === 0 ? 0 : SURVIVOR.shelterRebuildCost;
   return BUILDINGS[btype].levels[0].cost;
 }
@@ -392,6 +400,7 @@ export function canPlace(world: World, btype: BuildingType, tx: number, ty: numb
   const size = BUILDINGS[btype].size;
   const g = world.grid;
   for (let y = ty; y < ty + size; y++) for (let x = tx; x < tx + size; x++) if (!g.buildable(x, y)) return false;
+  if (world.groves.some((o) => world.time < o.doorLockedUntil && o.door.x >= tx && o.door.x < tx + size && o.door.y >= ty && o.door.y < ty + size)) return false;
   for (const h of hunterUnits(world)) {
     const x0 = tx * TILE - h.radius;
     const y0 = ty * TILE - h.radius;
@@ -402,8 +411,6 @@ export function canPlace(world: World, btype: BuildingType, tx: number, ty: numb
 
 export function checkUpgrade(world: World, player: Player, b: Building): string | null {
   const def = BUILDINGS[b.btype];
-  if (b.constructing) return '建造中';
-  if (b.upgrading) return '升级中';
   const next = def.levels[b.level + 1];
   if (!next) return '已达最高等级';
   if (next.reqLab && player.labLevel < next.reqLab) return `需要秘藏书阁 ${next.reqLab} 级`;
@@ -415,7 +422,7 @@ export function recomputeLab(world: World, owner: number): void {
   const p = world.players[owner];
   let lv = 0;
   for (const b of world.buildings.values())
-    if (b.owner === owner && b.btype === 'lab' && !b.constructing) lv = Math.max(lv, b.level + 1);
+    if (b.owner === owner && b.btype === 'lab') lv = Math.max(lv, b.level + 1);
   p.labLevel = lv;
 }
 
@@ -431,11 +438,8 @@ export function placeBuilding(world: World, owner: number, btype: BuildingType, 
     ty,
     size: def.size,
     level: 0,
-    hp: Math.max(1, lv.hp * 0.1),
+    hp: lv.hp,
     maxHp: lv.hp,
-    constructing: true,
-    progress: 0,
-    upgrading: null,
     attackCd: 0,
     aim: -Math.PI / 2,
     alive: true,
@@ -470,13 +474,12 @@ export function placeBuilding(world: World, owner: number, btype: BuildingType, 
   return b;
 }
 
-export function finishConstruction(world: World, b: Building): void {
-  b.constructing = false;
-  b.progress = 1;
-  b.hp = Math.min(b.maxHp, Math.max(b.hp, b.maxHp * 0.999));
+/** Put a placed building into service at full strength. `quiet`: the caller announces it. */
+export function finishConstruction(world: World, b: Building, quiet = false): void {
+  b.maxHp = BUILDINGS[b.btype].levels[b.level].hp;
   b.hp = b.maxHp;
   const c = buildingCenter(b);
-  emit(world, { e: 'built', x: c.x, y: c.y, btype: b.btype, owner: b.owner });
+  if (!quiet) emit(world, { e: 'built', x: c.x, y: c.y, btype: b.btype, owner: b.owner });
   if (b.btype === 'lab') recomputeLab(world, b.owner);
 }
 
@@ -580,7 +583,7 @@ export function damageEntity(world: World, target: Entity, raw: number, attacker
     }
   }
   if (opts.ignoreArmor) armor = 0;
-  const dmg = raw * mult * armorMultiplier(armor);
+  const dmg = raw * mult * armorMultiplier(armor) * (1 - blessMod(world.players[target.owner].blessings, 'guard'));
   const applied = Math.min(dmg, target.hp);
   target.hp -= dmg;
   target.lastDamaged = world.time;
@@ -616,8 +619,10 @@ export function hunterStrike(world: World, h: Unit, target: Entity): void {
 /** @param byHunter player id of the hunter that broke it, or -1 */
 export function destroyBuilding(world: World, b: Building, byHunter: number): void {
   const c = buildingCenter(b);
-  const value = b.constructing ? BUILDINGS[b.btype].levels[0].cost * b.progress : investedValue(b.btype, b.level);
+  const value = investedValue(b.btype, b.level);
   removeBuilding(world, b);
+  const doorway = world.groves.find((g) => g.door.x === b.tx && g.door.y === b.ty);
+  if (doorway) doorway.doorLockedUntil = world.time + SURVIVOR.doorRebuildDelay;
   emit(world, { e: 'destroyed', x: c.x, y: c.y, btype: b.btype, size: b.size, owner: b.owner });
   if (byHunter >= 0) {
     const h = hunterState(world, byHunter);

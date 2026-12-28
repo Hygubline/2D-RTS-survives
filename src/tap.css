@@ -40,15 +40,69 @@
   color: var(--ink-2);
   white-space: nowrap;
 }
+#tap-menu {
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+}
+#tap-menu.own {
+  width: min(324px, calc(100vw - 16px));
+}
+
+/* the tapped building: picture, name, twenty steps */
+#tap-menu.own header {
+  align-items: center;
+  gap: 12px;
+}
+#tap-menu header img {
+  flex: none;
+  width: 76px;
+  height: 76px;
+  border: 2px solid var(--ink);
+  border-radius: 14px 11px 15px 12px;
+  background: radial-gradient(circle at 50% 42%, #fffdf6, var(--paper-3));
+}
+#tap-menu.own header > div {
+  flex: 1;
+  min-width: 0;
+}
+#tap-menu.own header b {
+  display: block;
+  font-size: 23px;
+  line-height: 1.15;
+}
+#tap-menu.own header small {
+  display: block;
+  margin-top: 2px;
+}
+.tm-lv {
+  display: flex;
+  gap: 2px;
+  margin-top: 6px;
+}
+.tm-lv i {
+  flex: 1;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--paper-3);
+}
+.tm-lv i.on {
+  background: var(--honey-2);
+}
+.tm-lv i.key {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
 .tm-hp {
   height: 7px;
-  margin: 0 3px 8px;
+  margin: 2px 3px 8px;
   border: 1.5px solid var(--ink);
   border-radius: 4px;
   background: var(--paper-3);
   overflow: hidden;
 }
-.tm-hp[hidden] {
+.tm-hp[hidden],
+.tm-stats:empty,
+.tm-note:empty {
   display: none;
 }
 .tm-hp i {
@@ -56,16 +110,51 @@
   height: 100%;
   background: var(--leaf);
 }
+.tm-stats {
+  display: grid;
+  gap: 3px;
+  margin: 0 3px 9px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.tm-stats span {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.tm-stats b {
+  font-family: var(--num);
+  font-size: 15px;
+  color: var(--ink);
+}
+.tm-stats span > b:first-of-type {
+  margin-left: auto;
+}
+.tm-stats i {
+  font-style: normal;
+}
+.tm-stats .up {
+  color: #b8690f;
+}
+.tm-note {
+  max-width: 372px;
+  margin: 9px 3px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+
+/* things to choose from: picture cards */
 .tm-grid {
   display: grid;
-  gap: 7px;
-  grid-template-columns: repeat(4, 86px);
+  gap: 8px;
+  grid-template-columns: repeat(4, 88px);
 }
 .tm-grid.n1 {
-  grid-template-columns: 170px;
+  grid-template-columns: 180px;
 }
 .tm-grid.n2 {
-  grid-template-columns: repeat(2, 104px);
+  grid-template-columns: repeat(2, 120px);
 }
 .tm-grid.n3 {
   grid-template-columns: repeat(3, 98px);
@@ -75,50 +164,64 @@
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  min-height: 88px;
-  padding: 6px 4px 5px;
+  min-height: 48px;
+  padding: 6px 4px 7px;
   font: inherit;
   color: var(--ink);
   background: var(--paper);
   border: 2px solid var(--ink);
-  border-radius: 11px 8px 12px 9px;
+  border-radius: 13px 10px 14px 11px;
   box-shadow: var(--print-s);
   cursor: pointer;
+  touch-action: manipulation;
+}
+.tm-grid button > * {
+  pointer-events: none;
 }
 .tm-grid button:hover {
   background: #fff0c2;
 }
 .tm-grid button:active {
-  transform: translateY(1px);
+  transform: translateY(2px);
   box-shadow: none;
 }
 .tm-grid svg {
   width: 36px;
   height: 36px;
 }
+.tm-grid img {
+  width: 60px;
+  height: 60px;
+  margin: -2px 0;
+}
 .tm-grid b {
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.25;
   text-align: center;
 }
 .tm-grid small {
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.25;
   text-align: center;
   color: var(--rose);
+}
+.tm-grid small.hint {
+  color: var(--ink-3);
+  white-space: nowrap;
 }
 .tm-cost {
   display: flex;
   align-items: center;
   gap: 2px;
+  margin-top: auto;
   font-family: var(--num);
   font-weight: 700;
-  font-size: 14px;
+  font-size: 15px;
   color: #b8690f;
 }
 .tm-cost svg {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
 }
 .tm-cost.bad {
   color: var(--rose);
@@ -127,9 +230,76 @@
   background: var(--paper-2);
   box-shadow: none;
 }
-.tm-grid button.off > svg,
-.tm-grid button.off > b {
-  opacity: 0.5;
+.tm-grid button.off > :is(svg, img, b) {
+  opacity: 0.45;
+}
+.tm-grid button.off .tm-cost {
+  opacity: 0.6;
+}
+
+/* what to do with an own building: one big button, then the rest */
+#tap-menu.own .tm-grid {
+  display: flex;
+  flex-wrap: wrap;
+}
+#tap-menu.own .tm-grid button {
+  flex: 1 1 28%;
+}
+#tap-menu.own .tm-grid :is(.main, .wide, .small) {
+  flex-direction: row;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+}
+#tap-menu.own .tm-grid .main {
+  flex-basis: 100%;
+  min-height: 56px;
+  background: var(--honey-2);
+}
+#tap-menu.own .tm-grid .main b {
+  white-space: nowrap;
+  font-size: 18px;
+}
+#tap-menu.own .tm-grid .main .tm-cost {
+  margin: 0 0 0 6px;
+  font-size: 18px;
+  color: var(--ink);
+}
+#tap-menu.own .tm-grid .main:hover:not(.off) {
+  background: #ffd667;
+}
+#tap-menu.own .tm-grid .main small {
+  font-size: 12px;
+  text-align: left;
+}
+#tap-menu.own .tm-grid .main.off {
+  background: var(--paper-2);
+}
+#tap-menu.own .tm-grid .wide {
+  flex-basis: 45%;
+  flex-direction: column;
+  gap: 0;
+}
+#tap-menu.own .tm-grid .wide > :is(svg, small) {
+  display: none;
+}
+#tap-menu.own .tm-grid .small {
+  min-height: 44px;
+}
+#tap-menu.own .tm-grid .small svg {
+  width: 24px;
+  height: 24px;
+}
+#tap-menu.own .tm-grid .small b {
+  font-size: 13px;
+}
+@media (max-width: 620px) {
+  #tap-menu.pick .tm-grid:is(.n3, .n4) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #tap-menu.pick:has(.n3, .n4) {
+    width: calc(100vw - 16px);
+  }
 }
 
 #quickbar {

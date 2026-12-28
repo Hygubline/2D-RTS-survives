@@ -2,17 +2,19 @@ import { DT, MATCH, TILE } from './config/balance';
 import type { Command } from './sim/commands';
 import { issueCommand } from './sim/commands';
 import { stepWorld } from './sim/step';
-import type { EndReason, World } from './sim/types';
+import type { EndReason, GameEvent, World } from './sim/types';
 import { PHASES } from './config/lategame';
 import { Perspective } from './render/perspective';
 import { buildCost, buildingCenter, canPlace, checkBuild, createWorld, hunterUnits, spawnUnit } from './sim/world';
 import { BUILDINGS, investedValue } from './config/balance';
+import { BOX_ODDS } from './config/blindbox';
 import { nearestPassable } from './sim/pathfinding';
 import { tileCenter } from './sim/grid';
 import { Camera, roomZoom, SIMPLE_ZOOM } from './render/camera';
 import { roomLabels } from './render/tapHints';
 import { homeOf } from './sim/home';
 import { Renderer, type ViewState } from './render/renderer';
+import { BlessPanel } from './ui/blessPanel';
 import { Hud } from './ui/hud';
 import type { CardButton } from './ui/commands';
 import { Input, type ControlScheme, type GameHost } from './ui/input';
@@ -43,6 +45,7 @@ export class Game implements GameHost {
   canvas: HTMLCanvasElement;
   renderer: Renderer;
   hud = new Hud();
+  bless = new BlessPanel();
   sfx = new Sfx();
   input: Input;
   minimap: Minimap;
@@ -71,6 +74,8 @@ export class Game implements GameHost {
     this.renderer = new Renderer(this.canvas, this.world);
     this.input = new Input(this);
     this.hud.simple = this.input.controls === 'simple';
+    this.bless.onPick = (id) => this.issue({ t: 'bless', id });
+    this.bless.onAsk = (text) => this.toast(text, 'info');
     this.hud.onAction = (a) => this.input.runAction(a);
     this.minimap = new Minimap(document.getElementById('minimap') as HTMLCanvasElement, () => this.world, this.cam, (x, y, shift) => this.input.moveTo(x, y, shift));
     window.addEventListener('resize', () => this.resize());
@@ -121,6 +126,11 @@ export class Game implements GameHost {
 
   showTip(c: CardButton | null, el: HTMLElement | null): void {
     this.hud.menuTip(c, el);
+  }
+
+  /** A number key while blessing cards lie open. */
+  blessKey(k: string): boolean {
+    return this.view.simple && this.bless.key(k);
   }
 
   setControls(c: ControlScheme): void {
@@ -305,9 +315,32 @@ export class Game implements GameHost {
       }
       if (e.e === 'built' && e.owner === me && e.btype === 'shelter' && this.view.simple) this.frameHome();
       if (e.e === 'built' && e.owner === me && e.btype === 'shelter') this.toast(this.view.simple ? '这间房归你了！点空格盖东西，点闪烁的门口装上林门。' : '这间房归你了！在闪烁的门口建一扇林门 (E) 就能封住它。', 'good');
+      if (e.e === 'box') this.showBox(e, audible);
       if (e.e === 'gameover') this.gameOver(e.winner, e.reason);
     }
     w.events.length = 0;
+  }
+
+  /** A box shakes for a moment before it shows what is inside. Friends' boxes only when in sight. */
+  private showBox(e: Extract<GameEvent, { e: 'box' }>, audible: boolean): void {
+    const mine = e.owner === this.view.localPlayer;
+    if (!audible || (!mine && !this.view.persp.visibleAt(this.world, e.x, e.y))) return;
+    const odds = BOX_ODDS.find((o) => o.id === e.rarity)!;
+    const what = e.btype ? `Lv${e.level + 1} ${BUILDINGS[e.btype].name}` : `退回 ${e.refund} 琥珀`;
+    this.renderer.reveals.add({
+      x: e.x,
+      y: e.y,
+      id: e.id,
+      rarity: e.rarity,
+      label: e.btype ? `${odds.name} · ${what}` : odds.name,
+      onOpen: () => {
+        const at = this.soundPlace(e.x, e.y);
+        if (at) this.sfx.play(e.rarity === 'empty' ? 'boxEmpty' : e.rarity === 'common' ? 'built' : e.rarity === 'rare' ? 'levelup' : 'jackpot', at);
+        if (!mine) return;
+        if (e.rarity === 'epic' || e.rarity === 'legend') this.hud.banner(`${odds.name}！`, `开出了 ${what}`, 'epic');
+        else this.toast(e.btype ? `盲匣开出【${odds.name}】${what}` : `盲匣是空的，${what}`, e.btype ? 'good' : 'warn');
+      },
+    });
   }
 
   private gameOver(winner: 'survivor' | 'hunter', endReason: EndReason): void {
@@ -417,6 +450,7 @@ export class Game implements GameHost {
     if (this.net && !this.over) {
       this.stepNet(dt);
       this.renderer.fx.update(dt);
+      this.renderer.reveals.update(dt);
     } else if (!this.paused && !this.over) {
       this.acc += dt * this.speed;
       let steps = 0;
@@ -428,6 +462,7 @@ export class Game implements GameHost {
       }
       if (steps >= 8) this.acc = 0;
       this.renderer.fx.update(dt);
+      this.renderer.reveals.update(dt);
     }
     for (const m of this.view.markers) m.t += dt;
     this.view.markers = this.view.markers.filter((m) => m.t < 0.6);
@@ -440,6 +475,7 @@ export class Game implements GameHost {
       this.renderer.render(this.cam, alpha, this.view, dt);
       this.minimap.draw(this.view.pings, this.view.localPlayer, this.view.persp);
       this.hud.update(this.world, this.view.localPlayer, this.input.selected(), this.input.mode.kind, this.paused);
+      this.bless.update(this.world, this.view.localPlayer, this.over);
       this.hud.placeTip(this.placementInfo());
     }
     requestAnimationFrame((t) => this.frame(t));
@@ -571,7 +607,7 @@ export class Game implements GameHost {
           fps: this.fps(),
           unit: u && u.alive ? { id: u.id, x: u.x, y: u.y, orders: u.orders.length, hp: u.hp } : null,
           hunter: hu && hu.alive ? { x: hu.x, y: hu.y, hp: hu.hp, level: w.players[hu.owner].hunter!.level } : null,
-          myBuildings: [...w.buildings.values()].filter((b) => b.owner === 0).map((b) => ({ id: b.id, btype: b.btype, level: b.level, constructing: b.constructing, hp: b.hp, tx: b.tx, ty: b.ty })),
+          myBuildings: [...w.buildings.values()].filter((b) => b.owner === 0).map((b) => ({ id: b.id, btype: b.btype, level: b.level, hp: b.hp, tx: b.tx, ty: b.ty })),
           selection: [...this.view.selection],
           groves: w.groves.map((g) => ({ cx: g.cx, cy: g.cy, r: g.r, claimedBy: g.claimedBy, door: g.door })),
           camera: { x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom },

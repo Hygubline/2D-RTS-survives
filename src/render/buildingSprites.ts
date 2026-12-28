@@ -1,7 +1,10 @@
 import type { BuildingType } from '../config/balance';
-import { TILE } from '../config/balance';
+import { BUILDINGS, TILE } from '../config/balance';
+import { lookOf } from '../config/levels';
+import { drawBoxArt } from './boxArt';
 import { drawHarvesterArt } from './harvesterArt';
 import { gemLight, INK_ART, inkify, keepsAmber } from './inkStyle';
+import { frostTrim, gateTrim, levelPlate, tapTrim, towerTrim, wallTrim } from './rankArt';
 import { artRng, blobPath, glow, makeCanvas, planks, poly, roundRect, shade, shadow, SPRITE_RES, stoneBlock, storybook, type Ctx } from './draw';
 
 export const PAD = 10;
@@ -18,9 +21,9 @@ export const WALL_MAT = [
   { base: '#3f8f9a', top: '#79d7df', kind: 'crystal' },
 ] as const;
 
-export function buildingSprite(btype: BuildingType, level: number, color: string, mask = 0): HTMLCanvasElement {
+export function buildingSprite(btype: BuildingType, level: number, color: string, mask = 0, plate = true): HTMLCanvasElement {
   if (INK_ART) color = '#ffffff'; // crests tell the owners apart, so flags stay paper-white
-  const key = `${btype}:${level}:${color}:${mask}`;
+  const key = `${btype}:${level}:${color}:${mask}${plate ? '' : ':bare'}`;
   let c = cache.get(key);
   if (c) return c;
   const size = btype === 'shelter' || btype === 'barracks' || btype === 'altar' ? 3 : btype === 'wall' || btype === 'gate' ? 1 : 2;
@@ -28,29 +31,30 @@ export function buildingSprite(btype: BuildingType, level: number, color: string
   const [cv, ctx] = makeCanvas((S + PAD * 2) * SPRITE_RES, (S + TOP + PAD) * SPRITE_RES);
   ctx.scale(SPRITE_RES, SPRITE_RES);
   ctx.translate(PAD, TOP);
-  const r = artRng(key.length * 977 + level * 31 + mask * 7 + btype.charCodeAt(0) * 13);
+  const { look, step } = lookOf(btype, level);
+  const r = artRng((key.length - (plate ? 0 : 5)) * 977 + level * 31 + mask * 7 + btype.charCodeAt(0) * 13);
   switch (btype) {
     case 'wall':
-      drawWall(ctx, level, mask, r);
+      drawWall(ctx, look, step, mask, r);
       break;
     case 'gate':
-      drawGate(ctx, level, mask, color, r);
+      drawGate(ctx, look, step, mask, color, r);
       break;
     case 'shelter':
       drawShelter(ctx, S, color, r);
       break;
     case 'harvester':
-      drawHarvesterArt(ctx, S, level, color, r);
-      levelPips(ctx, S / 2 - level * 3, S + 4, level);
+      drawHarvesterArt(ctx, S, look, color, r);
+      tapTrim(ctx, S, step);
       break;
     case 'bolt':
-      drawTowerBase(ctx, S, level, color, r, 'bolt');
+      drawTowerBase(ctx, S, look, step, color, r, 'bolt');
       break;
     case 'frost':
-      drawFrost(ctx, S, level, color, r);
+      drawFrost(ctx, S, look, step, color, r);
       break;
     case 'lance':
-      drawTowerBase(ctx, S, level, color, r, 'lance');
+      drawTowerBase(ctx, S, look, step, color, r, 'lance');
       break;
     case 'repair':
       drawRepair(ctx, S, level, color, r);
@@ -64,17 +68,15 @@ export function buildingSprite(btype: BuildingType, level: number, color: string
     case 'lab':
       drawLab(ctx, S, level, color, r);
       break;
+    case 'mystery':
+      drawBoxArt(ctx, S / 2, S - 8, 1, 0);
+      break;
   }
   const fin = INK_ART ? inkify(storybook(cv, 1.8 * SPRITE_RES), keepsAmber(btype, level), gemLight(btype, level)) : storybook(cv, 1.8 * SPRITE_RES);
+  const levels = BUILDINGS[btype].levels.length;
+  if (plate && levels > 1) levelPlate(fin.getContext('2d')!, PAD + S / 2, TOP + S + 3, level, levels);
   cache.set(key, fin);
   return fin;
-}
-
-function levelPips(ctx: Ctx, x: number, y: number, level: number, color = '#f2c14e'): void {
-  for (let i = 0; i <= level; i++) {
-    const px = x + i * 6;
-    poly(ctx, [px, y - 3, px + 3, y, px, y + 3, px - 3, y], color, 'rgba(20,14,6,0.9)', 1);
-  }
 }
 
 function banner(ctx: Ctx, x: number, y: number, color: string, h = 22): void {
@@ -91,9 +93,9 @@ function banner(ctx: Ctx, x: number, y: number, color: string, h = 22): void {
 
 // ---------------- walls ----------------
 
-function drawWall(ctx: Ctx, level: number, mask: number, r: () => number): void {
+function drawWall(ctx: Ctx, level: number, step: number, mask: number, r: () => number): void {
   const m = WALL_MAT[Math.min(level, 4)];
-  const H = 14 + level * 2;
+  const H = 14 + level * 2 + step * 0.8;
   const inset = 3;
   const x0 = mask & 8 ? 0 : inset;
   const x1 = mask & 2 ? TILE : TILE - inset;
@@ -190,6 +192,7 @@ function drawWall(ctx: Ctx, level: number, mask: number, r: () => number): void 
       poly(ctx, [sx - 2.2, y0 - H + 1, sx, y0 - H - 6 - (level >= 4 ? 2 : 0), sx + 2.2, y0 - H + 1], col, 'rgba(10,8,6,0.9)', 0.9);
     }
   }
+  wallTrim(ctx, x0, x1, fy, y1, step);
 }
 
 /** Door leaf per level: rough planks → banded → iron-plated → runed obsidian → glowing crystal. */
@@ -248,9 +251,9 @@ function postCap(ctx: Ctx, x: number, y: number, w: number, level: number, top: 
   }
 }
 
-function drawGate(ctx: Ctx, level: number, mask: number, color: string, r: () => number): void {
+function drawGate(ctx: Ctx, level: number, step: number, mask: number, color: string, r: () => number): void {
   const m = WALL_MAT[Math.min(level, 4)];
-  const H = 16 + level * 2;
+  const H = 16 + level * 2 + step * 0.8;
   const horizontal = (mask & 2) !== 0 || (mask & 8) !== 0 || !(mask & 1 || mask & 4);
   shadow(ctx, 20, TILE - 2, 20, 7, 0.4);
   if (horizontal) {
@@ -263,14 +266,15 @@ function drawGate(ctx: Ctx, level: number, mask: number, color: string, r: () =>
     ctx.beginPath();
     ctx.arc(TILE / 2 + 4, TILE - H / 2 - 1, 1.6, 0, Math.PI * 2);
     ctx.fill();
+    gateTrim(ctx, [[3.5, TILE - H - 11], [TILE - 3.5, TILE - H - 11]], TILE / 2, TILE - H / 2 - 2, step);
   } else {
     for (const py of [2, TILE - 8]) {
       stoneBlock(ctx, 9, py - H + 4, 14, H + 2, m.base, r, 3);
       postCap(ctx, 9, py - H + 1, 14, level, m.top);
     }
     gateDoor(ctx, 11, 6 - H / 2, 10, TILE - 10, level, color, r, true);
+    gateTrim(ctx, [[16, 3 - H], [16, TILE - 7 - H]], 16, 11 - H / 2, step);
   }
-  levelPips(ctx, 4, TILE + 2, level, '#9fd0ff');
 }
 
 // ---------------- shelter ----------------
@@ -363,11 +367,17 @@ function drawShelter(ctx: Ctx, S: number, color: string, r: () => number): void 
 
 // ---------------- towers ----------------
 
-function drawTowerBase(ctx: Ctx, S: number, level: number, color: string, r: () => number, kind: 'bolt' | 'lance'): void {
+/** Height of a turret tower's body: it grows a little with every level. */
+export function towerHeight(btype: BuildingType, level: number): number {
+  const { look, step } = lookOf(btype, level);
+  return 30 + look * 3 + step;
+}
+
+function drawTowerBase(ctx: Ctx, S: number, level: number, step: number, color: string, r: () => number, kind: 'bolt' | 'lance'): void {
   const cx = S / 2;
   shadow(ctx, cx + 8, S - 4, 30, 10, 0.45);
   const body = kind === 'lance' ? (level >= 2 ? '#4a3430' : '#3a3638') : level >= 4 ? '#6a5a82' : level >= 1 ? '#8b877b' : '#7a5a3a';
-  const H = 30 + level * 3;
+  const H = 30 + level * 3 + step;
   const bw = 40;
   const bx = cx - bw / 2;
   const by = S - 8;
@@ -470,11 +480,23 @@ function drawTowerBase(ctx: Ctx, S: number, level: number, color: string, r: () 
       ctx.stroke();
     }
   }
+  if (kind === 'lance' && level >= 3) sunCrown(ctx, cx, deckY, bw, level);
+  towerTrim(ctx, cx, by, deckY, bw, step);
   banner(ctx, bx + bw + 2, deckY + 4, color, 18);
-  levelPips(ctx, cx - level * 3, S + 4, level);
 }
 
-function drawFrost(ctx: Ctx, S: number, level: number, color: string, r: () => number): void {
+/** The late lance towers are furnaces: a ring of flames around the deck, a double one at the end. */
+function sunCrown(ctx: Ctx, cx: number, deckY: number, bw: number, level: number): void {
+  const n = level >= 4 ? 9 : 6;
+  for (let i = 0; i < n; i++) {
+    const x = cx - bw / 2 - 2 + (i * (bw + 4)) / (n - 1);
+    const h = level >= 4 ? 13 + (i % 2) * 6 : 9 + (i % 2) * 3;
+    poly(ctx, [x - 3, deckY - 4, x, deckY - 4 - h, x + 3, deckY - 4], i % 2 ? '#ffb02e' : '#ff8a1f', 'rgba(40,14,4,0.95)', 1.1);
+  }
+  glow(ctx, cx, deckY + 4, level >= 4 ? 34 : 24, '#ff8a1f', 0.5);
+}
+
+function drawFrost(ctx: Ctx, S: number, level: number, step: number, color: string, r: () => number): void {
   const cx = S / 2;
   shadow(ctx, cx + 6, S - 4, 28, 10, 0.45);
   // hex plinth
@@ -486,7 +508,7 @@ function drawFrost(ctx: Ctx, S: number, level: number, color: string, r: () => n
   for (let i = 0; i < spires; i++) {
     const t = i / (spires - 1) - 0.5;
     const x = cx + t * 26;
-    const h = 44 - Math.abs(t) * 34 + level * 6 + r() * 6;
+    const h = 40 - Math.abs(t) * 34 + Math.min(level, 2) * 5 + step * 1.5 + r() * 4;
     const w = 5 + (1 - Math.abs(t)) * 3;
     poly(ctx, [x - w, py, x - w * 0.4, py - h * 0.85, x, py - h, x + w * 0.5, py - h * 0.8, x + w, py], '#9fe8ff', 'rgba(20,60,90,0.95)', 1.2);
     poly(ctx, [x - w * 0.4, py - h * 0.85, x, py - h, x, py], 'rgba(255,255,255,0.55)');
@@ -512,9 +534,16 @@ function drawFrost(ctx: Ctx, S: number, level: number, color: string, r: () => n
       ctx.stroke();
     }
   }
+  if (level >= 3) {
+    // a crystal floats above the spires; the last look wears a crown of shards
+    const y = py - 66;
+    poly(ctx, [cx, y - 13, cx + 8, y, cx, y + 13, cx - 8, y], '#e4fbff', 'rgba(20,60,90,0.95)', 1.5);
+    poly(ctx, [cx, y - 13, cx, y + 13, cx - 8, y], '#ffffff');
+    if (level >= 4) for (const a of [-2.6, -2.1, -1.57, -1.04, -0.54]) poly(ctx, [cx + Math.cos(a) * 12, y + Math.sin(a) * 10, cx + Math.cos(a) * 24, y + 3 + Math.sin(a) * 22, cx + Math.cos(a + 0.28) * 12, y + Math.sin(a + 0.28) * 10], '#e4fbff', 'rgba(20,60,90,0.95)', 1.1);
+  }
+  frostTrim(ctx, S, py, step);
   ctx.fillStyle = color;
   ctx.fillRect(cx - 4, py + 8, 8, 4);
-  levelPips(ctx, cx - level * 3, S + 4, level, '#9fe8ff');
 }
 
 // ---------------- support ----------------
@@ -565,7 +594,6 @@ function drawRepair(ctx: Ctx, S: number, level: number, color: string, r: () => 
   ctx.stroke();
   ctx.fillStyle = color;
   ctx.fillRect(cx + 22, cy - 12, 4, 8);
-  levelPips(ctx, cx - level * 3, S + 4, level, '#7dff9e');
 }
 
 function drawLab(ctx: Ctx, S: number, level: number, color: string, r: () => number): void {
@@ -636,20 +664,21 @@ function drawLab(ctx: Ctx, S: number, level: number, color: string, r: () => num
     ctx.fillStyle = ['#8a2f2f', '#2f5a8a', '#6a8a2f'][i];
     ctx.fillRect(cx + w / 2 + 1, base - 22 - i * 3, 9, 3);
   }
-  levelPips(ctx, cx - level * 3, S + 4, level, '#c49bff');
 }
 
-/** Rotating turret head, drawn each frame. */
 /** Rotating turret head, drawn each frame. Its shape changes at perk tiers. */
-export function drawTurretHead(ctx: Ctx, kind: 'bolt' | 'lance', level: number, angle: number, recoil: number, t = 0): void {
+export function drawTurretHead(ctx: Ctx, kind: 'bolt' | 'lance', rank: number, angle: number, recoil: number, t = 0): void {
+  const { look: level, step } = lookOf(kind, rank);
   ctx.save();
   ctx.rotate(angle);
   ctx.translate(-recoil * 4, 0);
+  const grow = 1 + step * 0.05;
+  ctx.scale(grow, grow);
   if (kind === 'bolt') {
     const twin = level >= 2; // 穿甲连弩
     const rune = level >= 4; // 猎魔印记
     if (rune) glow(ctx, 6, 0, 18, '#b070ff', 0.35 + Math.sin(t * 5) * 0.1);
-    for (const oy of twin ? [-5, 5] : [0]) {
+    for (const oy of level >= 3 ? [-8, 0, 8] : twin ? [-5, 5] : [0]) {
       ctx.save();
       ctx.translate(0, oy);
       ctx.fillStyle = rune ? '#3a2448' : '#4a2f18';
@@ -671,12 +700,19 @@ export function drawTurretHead(ctx: Ctx, kind: 'bolt' | 'lance', level: number, 
       ctx.lineTo(-2 + recoil * 4, 0);
       ctx.lineTo(8, arm);
       ctx.stroke();
-      ctx.fillStyle = rune ? '#e8c8ff' : '#ddd';
+      ctx.fillStyle = rune ? '#e8c8ff' : level >= 1 ? '#ffd27a' : '#ddd';
       ctx.fillRect(4, -0.8, 12, 1.6);
+      if (level >= 1) poly(ctx, [16, -2.6, 21, 0, 16, 2.6], level >= 3 ? '#ffb02e' : '#efe8d6', 'rgba(20,10,4,0.95)', 0.9);
       ctx.restore();
     }
-  } else if (level >= 2) {
-    // 陨火: a blazing brazier orb that calls down meteors
+  } else if (level >= 3) {
+    // a furnace orb; the last look calls down meteors and is circled by embers
+    ctx.scale(level >= 4 ? 1.35 : 1.05, level >= 4 ? 1.35 : 1.05);
+    if (level >= 4)
+      for (let i = 0; i < 5; i++) {
+        const a = t * 2 + (i / 5) * Math.PI * 2;
+        poly(ctx, [Math.cos(a) * 15 - 2, Math.sin(a) * 15, Math.cos(a) * 15, Math.sin(a) * 15 - 4, Math.cos(a) * 15 + 2, Math.sin(a) * 15], '#ffb02e', 'rgba(60,20,4,0.9)', 0.8);
+      }
     ctx.fillStyle = '#2a2628';
     roundRect(ctx, -9, -6, 18, 12, 3);
     ctx.fill();
@@ -696,9 +732,11 @@ export function drawTurretHead(ctx: Ctx, kind: 'bolt' | 'lance', level: number, 
     ctx.fill();
     ctx.strokeStyle = 'rgba(10,8,8,0.95)';
     ctx.stroke();
-    ctx.fillStyle = '#5a5458';
-    ctx.fillRect(4, -2, 22 + level * 3, 4);
-    poly(ctx, [26 + level * 3, -4, 34 + level * 3, 0, 26 + level * 3, 4], '#ff8a3a', 'rgba(60,20,4,0.9)', 1);
+    for (const oy of level >= 2 ? [-5, 5] : [0]) {
+      ctx.fillStyle = '#5a5458';
+      ctx.fillRect(4, oy - 2, 22 + level * 3, 4);
+      poly(ctx, [26 + level * 3, oy - 4, 34 + level * 3, oy, 26 + level * 3, oy + 4], '#ff8a3a', 'rgba(60,20,4,0.9)', 1);
+    }
     glow(ctx, 30 + level * 3, 0, 8, '#ff7a2a', 0.6);
     if (level >= 1) {
       // 灼魂烈焰: flames licking along the lance
@@ -796,29 +834,6 @@ function drawAltar(ctx: Ctx, S: number, color: string, r: () => number): void {
   poly(ctx, [cx - 5, cy - 50, cx, cy - 66, cx + 5, cy - 50, cx, cy - 44], '#ffe6a0', 'rgba(80,50,10,0.9)', 1.2);
   ctx.fillStyle = color;
   ctx.fillRect(cx - 3, cy - 10, 6, 6);
-}
-
-/** Construction scaffold overlay. */
-export function drawScaffold(ctx: Ctx, w: number, h: number, progress: number): void {
-  ctx.strokeStyle = 'rgba(120,80,40,0.95)';
-  ctx.lineWidth = 2;
-  const top = h - h * Math.max(0.25, progress);
-  ctx.beginPath();
-  ctx.moveTo(2, h);
-  ctx.lineTo(2, top);
-  ctx.moveTo(w - 2, h);
-  ctx.lineTo(w - 2, top);
-  ctx.moveTo(2, top + 4);
-  ctx.lineTo(w - 2, top + 4);
-  ctx.moveTo(2, h - 2);
-  ctx.lineTo(w - 2, top + 6);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(200,160,100,0.7)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(2, (h + top) / 2);
-  ctx.lineTo(w - 2, (h + top) / 2);
-  ctx.stroke();
 }
 
 export { blobPath };

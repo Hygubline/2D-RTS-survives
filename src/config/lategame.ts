@@ -48,24 +48,34 @@ export interface Perk {
 
 export const PERKS: Partial<Record<string, Record<number, Perk>>> = {
   bolt: {
-    2: { id: 'pierce', name: '穿甲连弩', desc: '每轮齐射 2 支弩箭（各 60% 伤害），无视 50% 护甲', multishot: 2, shotDmg: 0.6, armorPierce: 0.5 },
-    4: { id: 'mark', name: '猎魔印记', desc: '命中叠加印记：目标受到所有伤害 +4%/层（最多 8 层）', multishot: 2, shotDmg: 0.6, armorPierce: 0.5, mark: { perStack: 0.04, max: 8, time: 5 } },
+    4: { id: 'steel', name: '铁矢', desc: '弩箭无视 25% 护甲', armorPierce: 0.25 },
+    9: { id: 'pierce', name: '穿甲连弩', desc: '每轮齐射 2 支弩箭（各 60% 伤害），无视 50% 护甲', multishot: 2, shotDmg: 0.6, armorPierce: 0.5 },
+    14: { id: 'triple', name: '三联齐射', desc: '每轮齐射 3 支弩箭（各 42% 伤害），无视 50% 护甲', multishot: 3, shotDmg: 0.42, armorPierce: 0.5 },
+    19: { id: 'mark', name: '猎魔印记', desc: '命中叠加印记：目标受到所有伤害 +4%/层（最多 8 层），每轮齐射 3 支', multishot: 3, shotDmg: 0.42, armorPierce: 0.5, mark: { perStack: 0.04, max: 8, time: 5 } },
   },
   frost: {
-    1: { id: 'freeze', name: '冰封', desc: '每第 4 次命中将目标冻结 1.2 秒（打断技能）', freezeEvery: 4, freezeTime: 1.2 },
-    2: { id: 'shatter', name: '碎冰领域', desc: '每第 3 次命中冻结；被冻结的目标受到所有伤害 +50%', freezeEvery: 3, freezeTime: 1.4, shatter: 0.5 },
+    4: { id: 'chill', name: '寒锋', desc: '每第 6 次命中将目标冻结 0.7 秒', freezeEvery: 6, freezeTime: 0.7 },
+    9: { id: 'freeze', name: '冰封', desc: '每第 4 次命中将目标冻结 1.2 秒（打断技能）', freezeEvery: 4, freezeTime: 1.2 },
+    14: { id: 'crack', name: '碎冰', desc: '被冻结的目标受到所有伤害 +25%', freezeEvery: 4, freezeTime: 1.3, shatter: 0.25 },
+    19: { id: 'shatter', name: '永冬领域', desc: '每第 3 次命中冻结；被冻结的目标受到所有伤害 +50%', freezeEvery: 3, freezeTime: 1.4, shatter: 0.5 },
   },
   lance: {
-    1: { id: 'burn', name: '灼魂烈焰', desc: '点燃 4 秒（每秒 70 伤害），燃烧期间生命回复 -80%', burn: { dps: 70, time: 4, antiRegen: 0.8 } },
-    2: { id: 'meteor', name: '陨火', desc: '化作陨星坠落：2 格溅射并眩晕 0.6 秒，附带灼魂', burn: { dps: 160, time: 4, antiRegen: 0.8 }, meteor: { splash: 2, stun: 0.6 } },
+    4: { id: 'scorch', name: '灼烧', desc: '点燃 3 秒（每秒 35 伤害），燃烧期间生命回复 -40%', burn: { dps: 35, time: 3, antiRegen: 0.4 } },
+    9: { id: 'burn', name: '灼魂烈焰', desc: '点燃 4 秒（每秒 70 伤害），燃烧期间生命回复 -80%', burn: { dps: 70, time: 4, antiRegen: 0.8 } },
+    14: { id: 'melt', name: '熔甲', desc: '点燃 4 秒（每秒 110 伤害），并无视 30% 护甲', burn: { dps: 110, time: 4, antiRegen: 0.8 }, armorPierce: 0.3 },
+    19: { id: 'meteor', name: '陨火', desc: '化作陨星坠落：2 格溅射并眩晕 0.6 秒，附带灼魂', burn: { dps: 160, time: 4, antiRegen: 0.8 }, meteor: { splash: 2, stun: 0.6 } },
   },
   wall: {
-    2: { id: 'thorns', name: '荆棘', desc: '反弹 15% 近战伤害', thorns: 0.15 },
-    4: { id: 'crystal', name: '晶刺', desc: '反弹 35% 近战伤害', thorns: 0.35 },
+    4: { id: 'barbs', name: '倒刺', desc: '反弹 8% 近战伤害', thorns: 0.08 },
+    9: { id: 'thorns', name: '荆棘', desc: '反弹 15% 近战伤害', thorns: 0.15 },
+    14: { id: 'runes', name: '符刺', desc: '反弹 25% 近战伤害', thorns: 0.25 },
+    19: { id: 'crystal', name: '晶刺', desc: '反弹 35% 近战伤害', thorns: 0.35 },
   },
   gate: {
-    2: { id: 'thorns', name: '荆棘', desc: '反弹 15% 近战伤害', thorns: 0.15 },
-    4: { id: 'crystal', name: '晶刺', desc: '反弹 35% 近战伤害', thorns: 0.35 },
+    4: { id: 'barbs', name: '倒刺', desc: '反弹 8% 近战伤害', thorns: 0.08 },
+    9: { id: 'thorns', name: '荆棘', desc: '反弹 15% 近战伤害', thorns: 0.15 },
+    14: { id: 'runes', name: '符刺', desc: '反弹 25% 近战伤害', thorns: 0.25 },
+    19: { id: 'crystal', name: '晶刺', desc: '反弹 35% 近战伤害', thorns: 0.35 },
   },
   repair: {
     1: { id: 'mend', name: '生命之泉', desc: '同时治疗范围内的守夜人与军团', healUnits: true },
@@ -144,8 +154,7 @@ export const ALTAR = {
   cost: 5000,
   hp: 6000,
   armor: 10,
-  buildTime: 20,
   reqLab: 3,
-  charge: 60, // seconds after construction to win
+  charge: 80, // seconds after construction to win
   hunterPriority: 12, // target value multiplier for the hunter AI
 };

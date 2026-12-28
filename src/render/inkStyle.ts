@@ -4,6 +4,7 @@
  */
 import type { BuildingType } from '../config/balance';
 import { BUILDINGS, TILE } from '../config/balance';
+import { lookOf } from '../config/levels';
 import type { Building, World } from '../sim/types';
 import { buildingCenter } from '../sim/world';
 import { glow, hexToRgb, makeCanvas, SPRITE_RES, type Ctx } from './draw';
@@ -19,9 +20,9 @@ export const INK_ART = typeof location !== 'undefined' && new URLSearchParams(lo
 
 const HATCH = 5 * SPRITE_RES;
 
-/** Buildings that burn or hold amber keep it from the start; the rest earn their gold from tier 3 on. */
-const LIT = new Set<BuildingType>(['harvester', 'lance', 'altar']);
-export const keepsAmber = (t: BuildingType, level: number): boolean => level >= 2 || LIT.has(t);
+/** Buildings that burn or hold amber keep it from the start; the rest earn it with their first upgrade. */
+const LIT = new Set<BuildingType>(['harvester', 'lance', 'altar', 'mystery']);
+export const keepsAmber = (t: BuildingType, level: number): boolean => level >= 1 || LIT.has(t);
 
 /**
  * Crystal, runes and spring water were blue, violet or green. On top-tier buildings they are lit
@@ -31,7 +32,7 @@ export const keepsAmber = (t: BuildingType, level: number): boolean => level >= 
 export function gemLight(t: BuildingType, level: number): number {
   if (t === 'frost' || LIT.has(t)) return 0;
   if (t === 'repair') return [0.25, 0.6, 1][level] ?? 1;
-  return level > 0 && level === BUILDINGS[t].levels.length - 1 ? 1 : 0;
+  return level > 0 && lookOf(t, level).look === lookOf(t, BUILDINGS[t].levels.length - 1).look ? 1 : 0;
 }
 
 /** Overlay colours (arrows, rings, bars) come in pairs: painted look, ink look. */
@@ -209,22 +210,21 @@ interface Light {
 
 /** Radius in tiles a building lights up. Upgrading a home visibly pushes the dark back. */
 function lightRadius(b: Building): number {
-  if (b.constructing) return 0;
   switch (b.btype) {
     case 'shelter':
       return 7;
     case 'harvester':
-      return 3.4 + b.level * 0.9;
+      return 3.4 + b.level * 0.22;
     case 'altar':
       return 8 + b.charge * 8;
     case 'lance':
-      return 3.2 + b.level * 0.7;
+      return 3.2 + b.level * 0.1;
     case 'wall':
       return 0;
     case 'gate':
-      return 1.6 + b.level * 0.3;
+      return 1.6 + b.level * 0.09;
     default:
-      return 2.2 + b.level * 0.5;
+      return 2.2 + lookOf(b.btype, b.level).look * 0.5;
   }
 }
 

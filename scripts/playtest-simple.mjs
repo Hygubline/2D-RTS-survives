@@ -65,7 +65,7 @@ await shot('02-walk-in');
 check('tapping a room walks there and opens no menu', !(await menuOpen()) && (await state()).unit.orders === 1 && !(await mine('shelter')).length);
 await finishJobs();
 const shelter = (await mine('shelter'))[0];
-check('walking in takes the room, shelter included', !!shelter && !shelter.constructing);
+check('walking in takes the room, shelter included', !!shelter);
 await wait(500);
 await shot('02b-room');
 const cam = (await state()).camera;
@@ -95,10 +95,10 @@ t = await free();
 await tap(t.x, t.y);
 await entry('build:harvester').click();
 await wait(150);
-check('a second job queues behind the first', (await state()).unit.orders === 2);
+check('both are up at once, no building time', (await mine('harvester')).length === 2);
 await finishJobs();
 const spot0 = (await state()).unit;
-check('both harvesters stand', (await mine('harvester')).filter((b) => !b.constructing).length === 2);
+check('both harvesters stand', (await mine('harvester')).length === 2);
 
 // unaffordable entries explain themselves instead of doing nothing
 t = await free();
@@ -114,9 +114,9 @@ await ev(() => window.__debug.addAmber(600));
 await centre(g.cx, g.cy);
 await shot('04-door');
 await tap(g.door.x, g.door.y);
-check('tapping the doorway orders the gate, no menu', (await state()).unit.orders === 1 && !(await menuOpen()));
+check('tapping the doorway puts the gate up, no menu', !(await menuOpen()));
 await finishJobs();
-const gates = (await mine('gate')).filter((b) => !b.constructing);
+const gates = await mine('gate');
 check('one gate closes the room', gates.length === 1 && gates[0].tx === g.door.x && gates[0].ty === g.door.y);
 
 // tower, upgrade, upgrade all
@@ -136,8 +136,12 @@ await tapBuilding(h.id);
 await shot('05-upgrade-menu');
 await entry('upgrade').click();
 await wait(150);
-const up = await ev((id) => !!window.__debug.world().buildings.get(id).upgrading, h.id);
-check('tapping a building upgrades it', up && (await menuOpen()));
+const levelOf = (id) => ev((i) => window.__debug.world().buildings.get(i).level, id);
+const lv1 = await levelOf(h.id);
+check('tapping a building upgrades it at once, menu stays', lv1 === h.level + 1 && (await menuOpen()));
+await entry('tap:upgradeMax').click();
+await wait(150);
+check('several levels in one tap', (await levelOf(h.id)) > lv1 + 1, `Lv${(await levelOf(h.id)) + 1}`);
 await page.keyboard.press('Escape');
 await centre(g.door.x, g.door.y);
 await tapBuilding(gates[0].id);
@@ -146,10 +150,8 @@ await page.keyboard.press('Escape');
 await ev(() => window.__debug.addAmber(900));
 await centre(g.cx, g.cy);
 const h2 = (await mine('harvester'))[1];
-await ff(12); // the first upgrade finishes
 await tapBuilding(h2.id);
-const same = await ev((id) => { const w = window.__debug.world(); const b = w.buildings.get(id); return [...w.buildings.values()].filter((o) => o.owner === 0 && o.btype === 'harvester' && o.level === b.level).length; }, h2.id);
-check('upgrade-all only appears for several equal buildings', (await entry('tap:upgradeAll').count()) === (same > 1 ? 1 : 0), `${same} equal`);
+check('upgrade-all shows for the springs that can still grow', (await entry('tap:upgradeAll').count()) === (await ev((id) => import('/src/ui/tapModel.ts').then((m) => { const w = window.__debug.world(); return m.upgradeGroup(w, w.buildings.get(id)).length > 1 ? 1 : 0; }), h2.id)));
 await page.keyboard.press('Escape');
 
 // direction keys walk; the view follows and jobs at home go on
@@ -199,7 +201,7 @@ for (const q of await ev((c) => window.__debug.world().groves.find((o) => o.cx =
   const can = await ev(([x, y]) => { const w = window.__debug.world(); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) if (!w.grid.buildable(x + i, y + j)) return false; return true; }, [q.x, q.y]);
   if (!can) continue;
   await tap(q.x, q.y);
-  if (!(await entry('build:barracks').count()) || (await entry('build:barracks').getAttribute('class'))) continue;
+  if (!(await entry('build:barracks').count()) || /\boff\b/.test(await entry('build:barracks').getAttribute('class'))) continue;
   await entry('build:barracks').click();
   await finishJobs();
   barracks = (await mine('barracks'))[0];
@@ -218,6 +220,45 @@ if (barracks) {
   const o = await ev(() => [...window.__debug.world().units.values()].filter((u) => u.owner === 0 && u.utype === 'ranger').map((u) => u.orders[0]?.type));
   check('train from the menu, then one-tap army attack', o.length === 1 && /attack/.test(o[0] ?? ''), JSON.stringify(o));
 } else check('barracks fits at home', false);
+
+// the blind box: pay, wait for the lid, get something or part of the money back
+await ev(() => window.__debug.addAmber(900));
+await centre(g.cx, g.cy);
+t = await free();
+await tap(t.x, t.y);
+const rich = (await state()).amber;
+await entry('build:mystery').click();
+await wait(500);
+await shot('05b-box');
+check('a blind box costs its price', (await state()).amber < rich - 40);
+await wait(1200);
+await shot('05c-box-open');
+const news = `${await page.textContent('#msgs')} ${await page.textContent('#banner')}`;
+check('the box tells what came out', /盲匣|开出了/.test(news) && (await ev(() => window.__debug.world().players[0].boxesOpened)) === 1);
+
+// blessings: three cards on the table, one tap (or a number key) keeps one
+const deal = (cards) => ev((cards) => { const w = window.__debug.world(); w.players[0].offer = { cards, since: w.time, until: w.time + 30 }; }, cards);
+const held = () => ev(() => window.__debug.world().players[0].blessings);
+await ev(() => { window.__debug.world().players[0].offer = null; });
+await wait(100);
+const had = (await held()).length;
+await deal(['bark', 'sap', 'river']);
+await wait(700);
+const panel = await page.locator('#bless').boundingBox();
+await shot('09-blessing');
+check('three blessing cards fit on screen', (await page.locator('.bl-cards button').count()) === 3 && panel.x >= 0 && panel.y > 400 && panel.y + panel.height <= 900);
+await page.click('.bl-fold');
+check('the cards fold away', !(await page.isVisible('.bl-cards')));
+await page.click('.bl-fold');
+await page.click('[data-bless="river"]');
+await wait(200);
+check('one tap keeps a card and the rest go', (await held()).length === had + 1 && (await held()).includes('river') && !(await page.isVisible('#bless')));
+check('blessings held stay in view', (await page.locator('#blessings button').count()) === had + 1);
+await deal(['far', 'coin', 'ember']);
+await wait(500);
+await page.keyboard.press('1');
+await wait(200);
+check('number keys pick too', (await held()).includes('far') && !(await page.isVisible('#bless')));
 
 // switching schemes mid-game
 await page.click('#btn-menu');

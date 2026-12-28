@@ -4,6 +4,7 @@
  * → L4 琥珀井 roofed well-house → L5 金脉 marble dais + golden dome → L6 永燃之心 floating amber heart.
  * `drawHarvesterArt` is the cached static sprite; `drawHarvesterLive` animates it every frame.
  */
+import { lookOf } from '../config/levels';
 import { blobPath, glow, poly, roundRect, shade, shadow, type Ctx } from './draw';
 
 const INK = 'rgba(40,24,10,0.9)';
@@ -404,11 +405,12 @@ export function drawHarvesterArt(ctx: Ctx, S: number, level: number, color: stri
 }
 
 /** Animated layer drawn every frame on top of the cached sprite. (cx, cy) is the building centre. */
-export function drawHarvesterLive(ctx: Ctx, cx: number, cy: number, level: number, t: number, id: number): void {
+export function drawHarvesterLive(ctx: Ctx, cx: number, cy: number, rank: number, t: number, id: number): void {
+  const { look: level, step } = lookOf('harvester', rank);
   const pulse = 0.5 + Math.sin(t * 3 + id) * 0.25;
   glow(ctx, cx, cy - 4, 18 + level * 6, '#ffb03a', 0.22 * pulse + 0.06 * level);
   // rising amber motes: more and brighter with each level
-  const n = 2 + level * 2;
+  const n = 2 + level * 2 + step;
   for (let i = 0; i < n; i++) {
     const k = (t * (0.5 + level * 0.06) + i / n + id * 0.13) % 1;
     const mx = cx + Math.sin(i * 2.1 + t) * (10 + level * 2);

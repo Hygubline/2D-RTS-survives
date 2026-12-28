@@ -11,6 +11,8 @@ import {
   type StrategyProfile,
 } from '../../config/balance';
 import { ALTAR, ARMY, ARMY_RULES, PHASES } from '../../config/lategame';
+import { BLESS } from '../../config/blessings';
+import { bestCard } from '../blessings';
 import { checkTrain, issueCommand } from '../commands';
 import { tileCenter } from '../grid';
 import { isArmy, type Building, type Grove, type Order, type Player, type Point, type Unit, type World } from '../types';
@@ -72,7 +74,7 @@ function gapBuilding(world: World, t: Point): Building | undefined {
 
 function isSealed(world: World, g: Grove): boolean {
   const b = gapBuilding(world, g.door);
-  return !!b && !b.constructing;
+  return !!b;
 }
 
 const doorDist = (g: Grove, x: number, y: number): number => Math.max(Math.abs(g.door.x - x), Math.abs(g.door.y - y));
@@ -295,7 +297,7 @@ function towerDps(b: Building, hunterArmor: number): number {
 
 function upgradeOrWait(world: World, p: Player, b: Building, needLab: { v: number }): Result {
   const next = BUILDINGS[b.btype].levels[b.level + 1];
-  if (!next || b.upgrading || b.constructing) return 'none';
+  if (!next) return 'none';
   if (next.reqLab && p.labLevel < next.reqLab) {
     needLab.v = Math.max(needLab.v, next.reqLab);
     return 'none';
@@ -309,7 +311,6 @@ function labAction(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, 
   if (p.labLevel >= want) return 'none';
   const lab = playerBuildings(world, p.id).find((b) => b.btype === 'lab');
   if (lab) {
-    if (lab.constructing || lab.upgrading) return 'none';
     return upgradeOrWait(world, p, lab, { v: 0 });
   }
   if (checkBuild(world, p, 'lab') === '琥珀不足') return 'wait';
@@ -353,7 +354,7 @@ function defense(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, st
     let bestRatio = 0;
     for (const b of towers) {
       const next = BUILDINGS[b.btype].levels[b.level + 1];
-      if (!next || b.upgrading || b.constructing) continue;
+      if (!next) continue;
       if (next.reqLab && p.labLevel < next.reqLab) {
         needLab.v = Math.max(needLab.v, next.reqLab);
         continue;
@@ -435,7 +436,6 @@ function economy(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove): R
     }
   }
   for (const b of harvesters) {
-    if (b.constructing || b.upgrading) continue;
     const next = def.levels[b.level + 1];
     if (!next) continue;
     if (next.reqLab && p.labLevel < next.reqLab) {
@@ -533,12 +533,6 @@ function thinkWarden(world: World, p: Player, u: Unit, m: WardenMemory): void {
     return;
   }
 
-  // finish interrupted sites, then repair
-  const site = mine.find((b) => b.constructing);
-  if (site) {
-    issueCommand(world, p.id, { t: 'order', unitIds: [u.id], order: { type: 'repair', targetId: site.id }, queue: false });
-    return;
-  }
   const hurt = mine
     .filter((b) => b.hp < b.maxHp * 0.7 && (!h || Math.hypot(buildingCenter(b).x - h.x, buildingCenter(b).y - h.y) > AI.safeRepairDist * TILE))
     .sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0];
@@ -632,7 +626,7 @@ function lateBuild(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, 
   const mine = playerBuildings(world, p.id);
   // tech targets each route needs for its late game
   if (strat.route === 'legion' && world.time >= PHASES.midAt && p.labLevel < 2 && labAction(world, p, u, m, g, 2) === 'done') return true;
-  const hasBarracks = mine.some((b) => b.btype === 'barracks' && !b.constructing);
+  const hasBarracks = mine.some((b) => b.btype === 'barracks');
   const wantLab3 = world.time >= PHASES.altarUnlockAt - 180 || (strat.route === 'legion' && hasBarracks && world.time >= PHASES.lateAt);
   if (wantLab3 && p.labLevel < 3 && labAction(world, p, u, m, g, 3) === 'done') return true;
   // Dawn Altar: the eco route races for it; others build it once they can comfortably afford it
@@ -667,9 +661,9 @@ function lateBuild(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove, 
 /** Command-only army management: training, barracks upgrade, rally and the legion's offensive. */
 function manageArmy(world: World, p: Player, m: WardenMemory, strat: StrategyProfile): void {
   const goal = armyGoal(world, p, strat);
-  const barracks = playerBuildings(world, p.id).find((b) => b.btype === 'barracks' && !b.constructing);
+  const barracks = playerBuildings(world, p.id).find((b) => b.btype === 'barracks');
   if (barracks && goal > 0) {
-    if (barracks.level === 0 && p.labLevel >= 3 && !barracks.upgrading && p.amber > BUILDINGS.barracks.levels[1].cost + 300)
+    if (barracks.level === 0 && p.labLevel >= 3 && p.amber > BUILDINGS.barracks.levels[1].cost + 300)
       issueCommand(world, p.id, { t: 'upgrade', buildingIds: [barracks.id] });
     const army = [...world.units.values()].filter((x) => x.alive && x.owner === p.id && isArmy(x.utype));
     const queued = barracks.train?.queue.length ?? 0;
@@ -713,6 +707,7 @@ export function runSurvivorAI(world: World): void {
     if (m.think > 0) continue;
     m.think = AI.survivorThink;
     const strat = STRATEGIES[p.strategy] ?? STRATEGIES.balanced;
+    if (p.offer && world.time >= p.offer.since + BLESS.aiDelay) issueCommand(world, p.id, { t: 'bless', id: bestCard(p.offer.cards) });
     manageArmy(world, p, m, strat);
     const u = world.units.get(p.unitId);
     if (!u || !u.alive) continue;

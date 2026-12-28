@@ -4,6 +4,7 @@ import { INK_ART, inkLayer, tone } from '../render/inkStyle';
 import { BUILDINGS, HUNTER, ITEM_SLOTS, ITEMS, MATCH, STRATEGIES, TILE } from '../config/balance';
 import { isArmy, type Building, type Entity, type Player, type Unit, type World } from '../sim/types';
 import { ARMY, ARMY_RULES, EVOLUTION, HUNTER_SKILLS, PHASES, perkAt, type HunterSkill } from '../config/lategame';
+import { levelName } from '../config/levels';
 import { skillRank } from '../sim/hunterSkills';
 import { armyCap, armyCount, playerIncome, playerRawIncome, unitStats } from '../sim/world';
 import { buildingSprite, PAD, TOP } from '../render/buildingSprites';
@@ -399,11 +400,9 @@ export class Hud {
   private buildingInfo(world: World, b: Building, brief: boolean): string {
     const def = BUILDINGS[b.btype];
     const lv = def.levels[b.level];
-    const name = def.levelNames?.[b.level] ? `${def.levelNames[b.level]} · ` : '';
+    const name = levelName(b.btype, b.level) ? `${levelName(b.btype, b.level)} · ` : '';
     const owner = world.players[b.owner];
     let status = '';
-    if (b.constructing) status = `<div class="status">建造中 ${Math.floor(b.progress * 100)}%</div>`;
-    else if (b.upgrading) status = `<div class="status up">升级中 ${Math.floor(b.upgrading.progress * 100)}%</div>`;
     const stats: string[] = [`护甲 <b>${lv.armor}</b>`];
     if (lv.income) stats.push(`收入 <b>${lv.income}/秒</b>`);
     if (lv.dmg) stats.push(`伤害 <b>${lv.dmg}</b>`, `DPS <b>${(lv.dmg / (lv.cooldown ?? 1)).toFixed(0)}</b>`, `射程 <b>${lv.range}</b>`);

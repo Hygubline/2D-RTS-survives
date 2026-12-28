@@ -63,14 +63,12 @@ describe('balance config', () => {
 
   it('harvester income grows exponentially with rising payback', () => {
     const lv = BUILDINGS.harvester.levels;
-    let lastPayback = 0;
+    const payback = (a: number, b: number): number => lv.slice(a + 1, b + 1).reduce((s, l) => s + l.cost, 0) / (lv[b].income! - lv[a].income!);
     for (let i = 1; i < lv.length; i++) {
-      expect(lv[i].income! / lv[i - 1].income!).toBeGreaterThan(2);
-      const payback = lv[i].cost / (lv[i].income! - lv[i - 1].income!);
-      expect(payback).toBeGreaterThanOrEqual(lastPayback - 1);
-      expect(payback).toBeLessThan(90);
-      lastPayback = payback;
+      expect(lv[i].income! / lv[i - 1].income!).toBeGreaterThan(1.15);
+      expect(payback(i - 1, i)).toBeLessThan(100);
     }
+    expect(payback(12, 19)).toBeGreaterThan(payback(0, 8));
   });
 });
 
@@ -104,22 +102,19 @@ describe('rules and commands', () => {
     expect(canPlace(w, 'harvester', gr.cx + 1, gr.cy)).toBe(false);
   });
 
-  it('upgrade command spends amber and completes over time', () => {
+  it('upgrade command spends amber and takes effect at once', () => {
     const w = createWorld({ seed: 3, humanControlled: true });
     const gr = w.groves[0];
     const b = placeBuilding(w, 0, 'harvester', gr.cx, gr.cy);
-    b.constructing = false;
     w.players[0].amber = 1000;
     issueCommand(w, 0, { t: 'upgrade', buildingIds: [b.id] });
     applyCommands(w);
     expect(w.players[0].amber).toBe(1000 - BUILDINGS.harvester.levels[1].cost);
-    expect(b.upgrading).not.toBeNull();
-    for (let i = 0; i < (BUILDINGS.harvester.levels[1].time + 1) / DT; i++) stepWorld(w, { ai: false });
     expect(b.level).toBe(1);
     expect(playerIncome(w, 0)).toBe(BUILDINGS.harvester.levels[1].income);
   });
 
-  it('build order walks, places a site and finishes construction', () => {
+  it('build order walks, and the building stands at once', () => {
     const w = createWorld({ seed: 5, humanControlled: true });
     const u = w.units.get(w.players[0].unitId)!;
     const tx = Math.floor(u.x / 32) + 2;
@@ -128,7 +123,7 @@ describe('rules and commands', () => {
     for (let i = 0; i < 6 / DT; i++) stepWorld(w, { ai: false });
     const id = w.grid.occ[w.grid.idx(tx, ty)];
     expect(id).toBeGreaterThan(0);
-    expect(w.buildings.get(id)!.constructing).toBe(false);
+    expect(w.buildings.get(id)!.hp).toBe(BUILDINGS.wall.levels[0].hp);
   });
 });
 

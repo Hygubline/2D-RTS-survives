@@ -5,6 +5,7 @@
  * lance  L1 ember → L2 flame comet → L3 meteor
  * Drawn in the projectile's local frame (x forward). Uses cached glow sprites only.
  */
+import { shotPower } from '../config/levels';
 import type { Projectile } from '../sim/types';
 import { glow, poly, type Ctx } from './draw';
 
@@ -82,7 +83,7 @@ function drawBolt(ctx: Ctx, p: Projectile, t: number, trail: TrailFn): void {
     if (hot && Math.random() < 0.5) trail('#ffe08a', 2, 0.35);
     return;
   }
-  if (lv === 1) {
+  if (lv >= 1) {
     // L2 iron bolt: heavier shaft, steel head, faint air streak
     streak(ctx, 18, 2, 'rgba(255,255,255,0.8)', 0.35);
     ctx.strokeStyle = '#3a3a40';
@@ -161,9 +162,10 @@ function drawEmber(ctx: Ctx, p: Projectile, t: number, trail: TrailFn): void {
 
 /** Draw a projectile in its local frame. `trail` spawns a world-space ember/spark behind it. */
 export function drawProjectileArt(ctx: Ctx, p: Projectile, t: number, trail: TrailFn): void {
-  if (p.ptype === 'bolt') drawBolt(ctx, p, t, trail);
-  else if (p.ptype === 'frost') drawFrost(ctx, p, t, trail);
-  else if (p.ptype === 'ember') drawEmber(ctx, p, t, trail);
+  const q = { ...p, level: shotPower(p.ptype, p.level) };
+  if (p.ptype === 'bolt') drawBolt(ctx, q, t, trail);
+  else if (p.ptype === 'frost') drawFrost(ctx, q, t, trail);
+  else if (p.ptype === 'ember') drawEmber(ctx, q, t, trail);
   else if (p.ptype === 'arrow') {
     ctx.strokeStyle = '#6a4526';
     ctx.lineWidth = 1.6;

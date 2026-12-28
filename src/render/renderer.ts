@@ -1,4 +1,5 @@
 import { BUILDINGS, MATCH, TILE, type BuildingType } from '../config/balance';
+import { blessMod } from '../config/blessings';
 import { T_TREE } from '../sim/grid';
 import type { Building, Unit, World } from '../sim/types';
 import type { Perspective } from './perspective';
@@ -6,10 +7,12 @@ import { drawInkEyes, drawInkHunter } from './inkHunter';
 import { INK, drawHearth, INK_ART, inkCel, inkLayer, LampLight, tint, tone } from './inkStyle';
 import { drawFreeRooms, drawRoomCells, drawRoomLabels, drawTapTile, drawUpgradeArrows } from './tapHints';
 import { buildingCenter, canPlace, unitStats } from '../sim/world';
-import { buildingSprite, drawScaffold, drawTurretHead, PAD, TOP } from './buildingSprites';
+import { buildingSprite, drawTurretHead, PAD, TOP, towerHeight } from './buildingSprites';
 import { drawInkProjectile } from './inkProjectile';
 import { drawPlayerMark } from './playerMark';
 import { drawProjectileArt } from './projectileArt';
+import { Reveals } from './boxArt';
+import { lookOf } from '../config/levels';
 import { drawHarvesterLive } from './harvesterArt';
 import { homeOf } from '../sim/home';
 import type { Camera } from './camera';
@@ -47,6 +50,7 @@ export interface ViewState {
 export class Renderer {
   readonly ctx: Ctx;
   readonly fx = new Fx();
+  readonly reveals = new Reveals(this.fx);
   private terrain: TerrainCache;
   private fogCanvas: HTMLCanvasElement;
   private fogCtx: Ctx;
@@ -69,6 +73,7 @@ export class Renderer {
     this.world = world;
     this.terrain = new TerrainCache(world.grid);
     this.fx.list = [];
+    this.reveals.clear();
     this.fogStamp = -1;
   }
 
@@ -162,7 +167,7 @@ export class Renderer {
       const x = b.tx * TILE;
       const y = b.ty * TILE;
       if (x > vx1 + 40 || y > vy1 + 80 || x + b.size * TILE < vx0 - 40 || y + b.size * TILE < vy0 - 40) continue;
-      if (!view.persp.seesBuilding(w, b)) continue;
+      if (!view.persp.seesBuilding(w, b) || this.reveals.hides(b.id)) continue;
       items.push({ y: y + b.size * TILE - 2, draw: () => this.drawBuilding(ctx, b, view) });
     }
     for (const u of units) {
@@ -186,6 +191,7 @@ export class Renderer {
         ctx.restore();
       }
     this.drawProjectiles(ctx, alpha);
+    this.reveals.draw(ctx);
     this.fx.draw(ctx);
 
     // fog of war
@@ -378,7 +384,7 @@ export class Renderer {
           ctx.stroke();
           ctx.setLineDash([]);
           for (const o of u.orders) {
-            if (o.type !== 'build' || o.siteId) continue;
+            if (o.type !== 'build') continue;
             const def = BUILDINGS[o.btype];
             ctx.fillStyle = tone('rgba(140,255,160,0.18)', 'rgba(255,176,46,0.2)');
             ctx.strokeStyle = tone('rgba(140,255,160,0.6)', 'rgba(255,176,46,0.8)');
@@ -409,7 +415,7 @@ export class Renderer {
         ctx.stroke();
         const lv = BUILDINGS[b.btype].levels[b.level];
         const c = buildingCenter(b);
-        const range = lv.range ?? lv.healRadius;
+        const range = lv.range ? lv.range + blessMod(this.world.players[b.owner].blessings, 'range') : lv.healRadius;
         if (range) {
           ctx.strokeStyle = lv.heal ? tone('rgba(120,255,160,0.35)', 'rgba(29,25,22,0.5)') : tone('rgba(255,230,150,0.35)', 'rgba(255,176,46,0.7)');
           ctx.setLineDash([8, 8]);
@@ -478,28 +484,15 @@ export class Renderer {
     const y = b.ty * TILE - TOP;
     const S = b.size * TILE;
     const flash = this.world.time - b.lastDamaged < 0.12;
-    if (b.constructing) {
-      const sw = spr.width / SPRITE_RES;
-      const h = spr.height / SPRITE_RES;
-      const shown = h * (0.25 + 0.75 * b.progress);
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(spr, 0, (h - shown) * SPRITE_RES, spr.width, shown * SPRITE_RES, x, y + h - shown, sw, shown);
-      ctx.globalAlpha = 1;
-      ctx.save();
-      ctx.translate(b.tx * TILE, b.ty * TILE);
-      drawScaffold(ctx, S, S, b.progress);
-      ctx.restore();
-    } else {
+    ctx.drawImage(spr, x, y, spr.width / SPRITE_RES, spr.height / SPRITE_RES);
+    if (flash) {
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.35;
       ctx.drawImage(spr, x, y, spr.width / SPRITE_RES, spr.height / SPRITE_RES);
-      if (flash) {
-        ctx.globalCompositeOperation = 'lighter';
-        ctx.globalAlpha = 0.35;
-        ctx.drawImage(spr, x, y, spr.width / SPRITE_RES, spr.height / SPRITE_RES);
-        ctx.globalAlpha = 1;
-        ctx.globalCompositeOperation = 'source-over';
-      }
-      this.drawBuildingDynamic(ctx, b);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
     }
+    this.drawBuildingDynamic(ctx, b);
     if (view.hoverId === b.id && !view.selection.has(b.id)) {
       ctx.strokeStyle = 'rgba(255,255,255,0.35)';
       ctx.lineWidth = 1;
@@ -511,8 +504,9 @@ export class Renderer {
     const t = this.time;
     const c = buildingCenter(b);
     const S = b.size * TILE;
+    const { look } = lookOf(b.btype, b.level);
     if (b.btype === 'bolt' || b.btype === 'lance') {
-      const H = 30 + b.level * 3;
+      const H = towerHeight(b.btype, b.level);
       const deckY = b.ty * TILE + S - 8 - H - 5;
       ctx.save();
       ctx.translate(c.x, deckY);
@@ -520,7 +514,7 @@ export class Renderer {
       const head = (c2: Ctx): void => drawTurretHead(c2, kind, b.level, b.aim, b.fireAnim / 0.2, t);
       if (INK_ART) inkCel(ctx, b.id, t, b.fireAnim > 0, head);
       else head(ctx);
-      if (b.btype === 'bolt' && b.level >= 4) {
+      if (b.btype === 'bolt' && look >= 4) {
         // 猎魔印记: a slowly turning rune ring hovering over the crossbow
         ctx.save();
         ctx.translate(0, -14);
@@ -539,10 +533,10 @@ export class Renderer {
     } else if (b.btype === 'harvester') {
       drawHarvesterLive(ctx, c.x, c.y, b.level, t, b.id);
     } else if (b.btype === 'frost') {
-      glow(ctx, c.x, c.y - 26, 26 + b.level * 6, tone('#bff2ff', '#f7f1e3'), 0.2 + b.level * 0.06 + Math.sin(t * 2 + b.id) * 0.08);
+      glow(ctx, c.x, c.y - 26, 26 + look * 4, tone('#bff2ff', '#f7f1e3'), 0.2 + look * 0.03 + Math.sin(t * 2 + b.id) * 0.08);
       // drifting snowflakes; more with each tier
-      for (let i = 0; i < b.level * 4; i++) {
-        const k = (t * 0.35 + i / (b.level * 4) + b.id * 0.17) % 1;
+      for (let i = 0; i < look * 3; i++) {
+        const k = (t * 0.35 + i / (look * 3) + b.id * 0.17) % 1;
         const fx = c.x + Math.sin(i * 1.9 + t * 0.8) * 22;
         const fy = c.y - 60 + k * 54;
         ctx.globalAlpha = Math.sin(k * Math.PI);
@@ -550,7 +544,7 @@ export class Renderer {
         ctx.fillRect(fx - 1, fy - 1, 2, 2);
       }
       ctx.globalAlpha = 1;
-      if (b.level >= 2) {
+      if (look >= 3) {
         // 碎冰领域: a visible frost field around the tower
         ctx.strokeStyle = tone(`rgba(190,240,255,${0.25 + Math.sin(t * 2) * 0.08})`, 'rgba(29,25,22,0.55)');
         ctx.lineWidth = 2;
@@ -776,10 +770,8 @@ export class Renderer {
       const c = buildingCenter(b);
       const top = b.ty * TILE - (b.size === 1 ? 20 : 30);
       const sel = view.selection.has(b.id);
-      if (INK_ART && b.btype === 'shelter' && !b.constructing) drawPlayerMark(ctx, c.x, b.ty * TILE - 44, 12, b.owner, b.owner === view.localPlayer);
-      if (b.constructing) this.bar(ctx, c.x, top, b.size * 22, b.progress, '#e8c050', 3);
-      else if (b.btype === 'altar') this.bar(ctx, c.x, top - 6, 90, b.charge, '#fff0a0', 5);
-      else if (b.upgrading) this.bar(ctx, c.x, top, b.size * 22, b.upgrading.progress, tone('#7ad0ff', '#ffb02e'), 3);
+      if (INK_ART && b.btype === 'shelter') drawPlayerMark(ctx, c.x, b.ty * TILE - 44, 12, b.owner, b.owner === view.localPlayer);
+      if (b.btype === 'altar') this.bar(ctx, c.x, top - 6, 90, b.charge, '#fff0a0', 5);
       if (b.hp < b.maxHp * 0.999 || sel) this.bar(ctx, c.x, top + 5, b.size * 22, b.hp / b.maxHp, b.hp / b.maxHp > 0.5 ? tone('#5fd35f', '#f7f1e3') : tone('#e07a3a', '#ff7a1f'), 3);
     }
   }

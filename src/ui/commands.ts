@@ -1,5 +1,7 @@
 import { BUILDINGS, investedValue, ITEM_SLOTS, ITEMS, SURVIVOR, type BuildingType } from '../config/balance';
+import { BOX_ODDS } from '../config/blindbox';
 import { ARMY, HUNTER_SKILLS, PERKS, perkAt, type ArmyType, type HunterSkill } from '../config/lategame';
+import { levelName } from '../config/levels';
 import { skillRank } from '../sim/hunterSkills';
 import { checkTrain } from '../sim/commands';
 import { isArmy, type Building, type Unit, type World } from '../sim/types';
@@ -9,6 +11,8 @@ import { ICONS } from './icons';
 export const GRID_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];
 
 export interface CardButton {
+  /** a few words under the name, in the tap menus */
+  hint?: string;
   key: string;
   icon: string;
   label: string;
@@ -20,7 +24,8 @@ export interface CardButton {
   active?: boolean;
 }
 
-const BUILD_SLOTS: BuildingType[] = ['harvester', 'wall', 'gate', 'bolt', 'frost', 'lance', 'repair', 'lab', 'shelter', 'barracks', 'altar'];
+const BUILD_SLOTS: BuildingType[] = ['harvester', 'wall', 'gate', 'bolt', 'frost', 'lance', 'repair', 'lab', 'mystery', 'barracks', 'altar'];
+const boxLine = (): string => BOX_ODDS.map((o) => `${o.name} ${o.chance}%`).join(' · ');
 
 function buildingStatLine(btype: BuildingType, level: number): string {
   const lv = BUILDINGS[btype].levels[level];
@@ -69,7 +74,7 @@ export function cardFor(world: World, playerId: number, sel: (Unit | Building)[]
         icon: ICONS[bt],
         label: def.name,
         cost: buildCost(world, p, bt),
-        desc: `${def.desc}<br><span class="stat">${buildingStatLine(bt, 0)}</span>${perkPreview(bt, -1)}`,
+        desc: `${def.desc}<br><span class="stat">${bt === 'mystery' ? boxLine() : buildingStatLine(bt, 0)}</span>${perkPreview(bt, -1)}`,
         enabled: !err,
         reason: err ?? undefined,
         action: `build:${bt}`,
@@ -89,9 +94,9 @@ export function cardFor(world: World, playerId: number, sel: (Unit | Building)[]
     const def = BUILDINGS[b.btype];
     const next = def.levels[b.level + 1];
     const err = checkUpgrade(world, p, b);
-    const nameNext = def.levelNames?.[b.level + 1] ?? `${b.level + 2} 级`;
-    if (next || b.constructing || b.upgrading) {
-      const totalCost = next ? next.cost * same.filter((x) => x.level === b.level && !x.upgrading && !x.constructing).length : 0;
+    const nameNext = levelName(b.btype, b.level + 1) || `${b.level + 2} 级`;
+    if (next) {
+      const totalCost = next ? next.cost * same.filter((x) => x.level === b.level).length : 0;
       const nextPerk = perkAt(b.btype, b.level + 1);
       const curPerk = perkAt(b.btype, b.level);
       const perkUnlock = nextPerk && nextPerk.id !== curPerk?.id ? `<br><span class="perk">质变解锁【${nextPerk.name}】</span>${nextPerk.desc}` : '';
@@ -108,10 +113,10 @@ export function cardFor(world: World, playerId: number, sel: (Unit | Building)[]
         action: 'upgrade',
       };
     }
-    out[1] = { key: 'W', icon: ICONS.repairCmd, label: '修理', desc: '派你的守夜人修理此建筑', enabled: b.hp < b.maxHp || b.constructing, action: 'repairSel' };
+    out[1] = { key: 'W', icon: ICONS.repairCmd, label: '修理', desc: '派你的守夜人修理此建筑', enabled: b.hp < b.maxHp, action: 'repairSel' };
     const queued = b.train?.queue.length ?? 0;
-    if (b.constructing || b.upgrading || queued)
-      out[2] = { key: 'E', icon: ICONS.cancel, label: '取消', desc: queued ? '取消最后一个训练中的单位，全额返还' : b.constructing ? '取消建造，全额返还' : '取消升级，全额返还', enabled: true, action: 'cancel' };
+    if (queued)
+      out[2] = { key: 'E', icon: ICONS.cancel, label: '取消', desc: '取消最后一个训练中的单位，全额返还', enabled: true, action: 'cancel' };
     if (b.btype === 'barracks') {
       (['ranger', 'guard'] as ArmyType[]).forEach((t, i) => {
         const terr = checkTrain(world, p, b, t);

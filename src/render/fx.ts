@@ -1,3 +1,4 @@
+import { shotPower } from '../config/levels';
 import type { GameEvent } from '../sim/types';
 import { glow, type Ctx } from './draw';
 import { INK, INK_ART, inkOf, isWarm, PAPER, tint, tone } from './inkStyle';
@@ -146,11 +147,11 @@ export class Fx {
       }
       case 'shoot':
         if (!visible(e.x, e.y)) return;
-        this.muzzle(e.x, e.y, e.ptype, e.variant, e.level);
+        this.muzzle(e.x, e.y, e.ptype, e.variant, shotPower(e.ptype, e.level));
         return;
       case 'impact':
         if (!visible(e.x, e.y)) return;
-        this.impact(e.x, e.y, e.ptype, e.variant, e.level, e.splash, onScreen(e.x, e.y));
+        this.impact(e.x, e.y, e.ptype, e.variant, shotPower(e.ptype, e.level), e.splash, onScreen(e.x, e.y));
         return;
       case 'swing':
         this.add({ kind: 'slash', x: e.x, y: e.y - (e.big ? 26 : 18), life: e.big ? 0.32 : 0.25, size: e.big ? 44 : 26, color: e.big ? '#ffb0a0' : '#ffe8e8', angle: e.angle });
@@ -191,8 +192,8 @@ export class Fx {
         if (!visible(e.x, e.y)) return;
         // bigger, brighter numbers as the economy grows
         const size = Math.min(26, 12 + Math.log2(Math.max(1, e.amount)) * 1.6);
-        const color = e.level >= 4 ? '#fff0a0' : e.level >= 2 ? '#ffd45a' : '#ffc44d';
-        this.text(e.x, e.y, `+${e.amount}`, color, size, 1.3, 22 + e.level * 3);
+        const color = e.level >= 14 ? '#fff0a0' : e.level >= 6 ? '#ffd45a' : '#ffc44d';
+        this.text(e.x, e.y, `+${e.amount}`, color, size, 1.3, 22 + e.level * 0.8);
         if (e.amount >= 40) this.burst('coin', e.x, e.y + 6, Math.min(8, 2 + Math.floor(e.amount / 60)), '#ffcc4a', 50, 1, 2.6, 110);
         return;
       }

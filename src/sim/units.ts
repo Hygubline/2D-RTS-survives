@@ -3,6 +3,7 @@ import { inRoom, ownRoomOf } from './home';
 import { tileCenter, tileOf } from './grid';
 import { findPath, nearestPassable, passCost, smoothPath, walkableLine, type TileRect } from './pathfinding';
 import { ARMY_RULES } from '../config/lategame';
+import { openBox } from './blindbox';
 import { isSteering, keepRoomJobs, steer } from './steer';
 import { factionOf, isArmy, type Building, type Faction, type Order, type Unit, type World } from './types';
 import { visibleToSurvivors } from './vision';
@@ -175,11 +176,6 @@ function goToWork(world: World, u: Unit, b: Site, key: string): void {
 function doBuild(world: World, u: Unit, o: Extract<Order, { type: 'build' }>): void {
   const def = BUILDINGS[o.btype];
   const p = world.players[u.owner];
-  if (o.siteId !== undefined) {
-    const site = world.buildings.get(o.siteId);
-    if (!site || !site.alive || !site.constructing) return completeOrder(u);
-    return workOn(world, u, site);
-  }
   const fake = { tx: o.tx, ty: o.ty, size: def.size } as Building;
   if (!canWork(world, u, fake)) {
     goToWork(world, u, fake, `b${o.tx},${o.ty}`);
@@ -207,34 +203,18 @@ function doBuild(world: World, u: Unit, o: Extract<Order, { type: 'build' }>): v
     msg(world, u.owner, '此处无法建造', 'warn');
     return completeOrder(u);
   }
-  p.amber -= buildCost(world, p, o.btype);
-  const site = placeBuilding(world, u.owner, o.btype, o.tx, o.ty);
-  o.siteId = site.id;
-}
-
-function workOn(world: World, u: Unit, site: Building): void {
-  if (!canWork(world, u, site)) {
-    goToWork(world, u, site, `w${site.id}`);
-    if (u.pathIdx >= u.path.length) completeOrder(u);
-    return;
-  }
-  clearPath(u);
-  const lv = BUILDINGS[site.btype].levels[0];
-  const step = DT / lv.time;
-  site.progress = Math.min(1, site.progress + step);
-  site.hp = Math.min(site.maxHp, site.hp + site.maxHp * 0.9 * step);
+  const price = buildCost(world, p, o.btype);
+  p.amber -= price;
+  if (o.btype === 'mystery') openBox(world, p, o.tx, o.ty, price);
+  else finishConstruction(world, placeBuilding(world, u.owner, o.btype, o.tx, o.ty));
   u.workAnim = 0.3;
-  u.facing = Math.atan2((site.ty + site.size / 2) * TILE - u.y, (site.tx + site.size / 2) * TILE - u.x);
-  if (site.progress >= 1) {
-    finishConstruction(world, site);
-    completeOrder(u);
-  }
+  u.facing = Math.atan2((o.ty + def.size / 2) * TILE - u.y, (o.tx + def.size / 2) * TILE - u.x);
+  completeOrder(u);
 }
 
 function doRepair(world: World, u: Unit, o: Extract<Order, { type: 'repair' }>): void {
   const b = world.buildings.get(o.targetId);
   if (!b || !b.alive) return completeOrder(u);
-  if (b.constructing) return workOn(world, u, b);
   if (b.hp >= b.maxHp) return completeOrder(u);
   if (!canWork(world, u, b)) {
     goToWork(world, u, b, `r${b.id}`);

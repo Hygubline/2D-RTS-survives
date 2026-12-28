@@ -3,6 +3,7 @@
  * difference means the worlds have diverged (desync). Positions/hp are quantised so the hash is
  * stable while still catching real divergence within a few seconds.
  */
+import { BLESSING_IDS } from '../config/blessings';
 import type { World } from '../sim/types';
 
 export function worldHash(world: World): number {
@@ -28,6 +29,8 @@ export function worldHash(world: World): number {
   for (const p of world.players) {
     mix(Math.round(p.amber * 4));
     mix(p.lives);
+    mix(p.blessings.length);
+    for (const id of p.offer?.cards ?? []) mix(BLESSING_IDS.indexOf(id));
     if (p.hunter) {
       mix(p.hunter.level);
       mix(Math.round(p.hunter.soulfire * 4));

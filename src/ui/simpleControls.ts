@@ -4,6 +4,7 @@
  */
 import { BUILDINGS, TILE, type BuildingType } from '../config/balance';
 import type { Order, Unit } from '../sim/types';
+import { TOP_LEVEL } from '../config/levels';
 import { CELL } from '../config/rooms';
 import { anchorFor, bodyOf, homeOf, openDoor, plannedTiles } from '../sim/home';
 import { buildingCenter } from '../sim/world';
@@ -192,6 +193,7 @@ export class SimpleControls {
       if (b) this.g.issue({ t: 'upgrade', buildingIds: upgradeGroup(this.g.world, b).map((o) => o.id) });
       return;
     }
+    if (what === 'upgradeMax' && m?.kind === 'building') return this.g.issue({ t: 'upgrade', buildingIds: [m.id], steps: TOP_LEVEL });
     if (what === 'gate') this.buildGate();
     else if (what === 'repairAll') damagedOwn(this.g.world, this.me).forEach((b) => this.order({ type: 'repair', targetId: b.id }, buildingCenter(b).x, buildingCenter(b).y, GOLD));
     else if (what === 'walk' && m && 'tx' in m) this.walk((m.tx + 0.5) * TILE, (m.ty + 0.5) * TILE);
@@ -208,7 +210,9 @@ export class SimpleControls {
     const home = homeOf(this.g.world, this.me);
     if (!u || !home) return this.g.toast(u ? '先走进一间空房' : '你的守夜人尚未复活', 'warn');
     const at = openDoor(this.g.world, home, plannedTiles(this.g.world, u));
-    if (!at) return this.g.toast('门已经在建了，或者门口被挡住了', 'info');
+    const wait = (home.grove?.doorLockedUntil ?? 0) - this.g.world.time;
+    if (!at && wait > 0) return this.g.toast(`门刚被打碎，${Math.ceil(wait)} 秒后才能重装`, 'warn');
+    if (!at) return this.g.toast('门口被挡住了', 'info');
     this.build('gate', at.x, at.y);
   }
 

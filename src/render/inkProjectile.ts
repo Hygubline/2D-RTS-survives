@@ -3,6 +3,7 @@
  * amount of fire: bolts are ink until tier 3 lights the tip, frost is paper-white crystal,
  * the lance is always fire.
  */
+import { shotPower } from '../config/levels';
 import type { Projectile } from '../sim/types';
 import { glow, poly, type Ctx } from './draw';
 import { INK, PAPER } from './inkStyle';
@@ -87,9 +88,10 @@ function ember(ctx: Ctx, p: Projectile, t: number, trail: TrailFn): void {
 
 export function drawInkProjectile(ctx: Ctx, p: Projectile, t: number, trail: TrailFn): void {
   ctx.lineCap = ctx.lineJoin = 'round';
-  if (p.ptype === 'bolt') return bolt(ctx, p, t, trail);
-  if (p.ptype === 'frost') return frost(ctx, p, t);
-  if (p.ptype === 'ember') return ember(ctx, p, t, trail);
+  const q = { ...p, level: shotPower(p.ptype, p.level) };
+  if (p.ptype === 'bolt') return bolt(ctx, q, t, trail);
+  if (p.ptype === 'frost') return frost(ctx, q, t);
+  if (p.ptype === 'ember') return ember(ctx, q, t, trail);
   if (p.ptype === 'arrow') {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 1.6;

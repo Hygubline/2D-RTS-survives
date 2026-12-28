@@ -130,6 +130,7 @@ function carveRoom(g: Grid, rng: Rng, room: Room, id: number, s: number): Grove 
     cells: room.cells,
     door: room.door,
     interior,
+    doorLockedUntil: 0,
     claimedBy: -1,
   };
 }

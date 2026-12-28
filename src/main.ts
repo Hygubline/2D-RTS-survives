@@ -1,3 +1,4 @@
+import { BLESS } from './config/blessings';
 import { Game } from './game';
 import { MATCH } from './config/balance';
 import { ALTAR, PHASES } from './config/lategame';
@@ -26,7 +27,8 @@ const HELP_SIMPLE = `
   <div><h3>怎么玩</h3>
     <p><b>选房间</b>：点地面走路，走进哪间空房，哪间就归你。格子越多能盖得越多</p>
     <p><b>点房里的空格</b>：选一个就盖，一格一座，人不用跑</p>
-    <p><b>点自己的建筑</b>：升级、修理、拆除、招兵</p>
+    <p><b>点自己的建筑</b>：升级、一口气连升、修理、拆除、招兵</p>
+    <p><b>盖和升都是一点就好</b>，不用等。门被打碎后要等 8 秒才能重装。</p>
     <p><b>点闪烁的门口</b>：装上林门，整间房就封好了</p>
     <p><b>点屋外</b>：可以派守夜人出门；<b>点噬林魔</b>：攻击它</p>
     <p><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> 或 <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>：直接走路</p>
@@ -34,6 +36,9 @@ const HELP_SIMPLE = `
   </div>
   <div><h3>记住这几件事</h3>
     <p>琥珀自动进账，琥珀泉等级越高进得越快。</p>
+    <p>泉、塔、墙、门都能升到 <b>20 级</b>；塔、墙、门每 5 级质变一次。</p>
+    <p><b>盲匣</b>：随机开出一座建筑，可能是空的，也可能直接是高级塔。</p>
+    <p><b>祝福</b>：每两分半送来三张卡，点一张留下（或按 1 2 3）；${BLESS.wait} 秒不选就替你选。兽群同时也会变强。</p>
     <p>建筑上冒出箭头，就是现在升得起。</p>
     <p>门拖住噬林魔，塔在后面打它。两样都要跟着升级。</p>
     <p>点了很多格子也没关系，守夜人会排队一个个盖。</p>
@@ -59,7 +64,7 @@ const HELP_CLASSIC = `
   </div>
   <div><h3>指令快捷键</h3>
     <p><kbd>Q</kbd>琥珀泉 <kbd>W</kbd>壁垒 <kbd>E</kbd>林门 <kbd>R</kbd>弩塔</p>
-    <p><kbd>A</kbd>霜塔 <kbd>S</kbd>焰矛塔 <kbd>D</kbd>愈泉 <kbd>F</kbd>书阁</p>
+    <p><kbd>A</kbd>霜塔 <kbd>S</kbd>焰矛塔 <kbd>D</kbd>愈泉 <kbd>F</kbd>书阁 <kbd>Z</kbd>盲匣</p>
     <p><kbd>Z</kbd>庇护所 <kbd>X</kbd>兵营 <kbd>C</kbd>破晓祭坛 <kbd>V</kbd>停止</p>
     <p>选中建筑：<kbd>Q</kbd>升级 <kbd>W</kbd>修理 <kbd>E</kbd>取消 <kbd>V</kbd>拆除</p>
     <p>兵营：<kbd>A</kbd>游侠 <kbd>S</kbd>林卫，右键设集结点；军团：<kbd>Q</kbd>攻击移动</p>
@@ -68,7 +73,8 @@ const HELP_CLASSIC = `
     <p>琥珀泉等级越高收入呈指数增长，但每次升级都要承担被打断的风险。</p>
     <p>壁垒的本质是买时间；壁垒后的塔在噬林魔破墙时持续输出。</p>
     <p>噬林魔打建筑、杀守夜人都会变强。基地被破就撤退，走进空房间重建。</p>
-    <p>塔每到特定等级会<b>质变</b>（连弩、冰封、灼魂、陨火……）。后期招募军团主动出击。</p>
+    <p><b>祝福</b>：每两分半三选一，点卡片留下一张；兽群同时也会分到魂火和经验。</p>
+    <p>塔每 5 级<b>质变</b>一次（连弩、冰封、灼魂、陨火……），最高 20 级。后期招募军团主动出击。</p>
     <p>${fmtClock(PHASES.altarUnlockAt)} 可建破晓祭坛，守住 ${ALTAR.charge} 秒即胜；${fmtClock(PHASES.bloodMoonAt)} 血月升起，双方不再复活。坚守 ${MATCH.surviveSeconds / 60} 分钟、或把两头噬林魔各击倒 ${MATCH.hunterLives} 次亦可获胜。</p>
   </div>
 </div>`;
@@ -83,7 +89,7 @@ function flipControls(btn: HTMLElement): void {
 }
 const ARC = [
   { n: '壹', name: '逃亡', time: `0:00 – ${fmtClock(PHASES.midAt)}`, text: '寻一间林间空房，在噬林魔苏醒前装好林门、种下琥珀泉。' },
-  { n: '贰', name: '坚守', time: `${fmtClock(PHASES.midAt)} – ${fmtClock(PHASES.lateAt)}`, text: '经济指数成长，塔在特定等级质变；破墙就撤，换地重建。' },
+  { n: '贰', name: '坚守', time: `${fmtClock(PHASES.midAt)} – ${fmtClock(PHASES.lateAt)}`, text: '经济指数成长，塔每 5 级质变；破墙就撤，换地重建。' },
   { n: '叁', name: '反攻', time: `${fmtClock(PHASES.lateAt)} 之后`, text: '兵营出兵、点亮破晓祭坛，在血月之下终结噬林魔。' },
 ];
 

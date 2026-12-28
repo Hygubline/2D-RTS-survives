@@ -85,9 +85,9 @@ await page.mouse.move(700, 400);
 for (let i = 0; i < 60 && (await st()).time < 75; i++) await wait(500);
 await shot('05-hunter-awake');
 const s1 = await st();
-const sealed = await page.evaluate((g) => { const w = window.__debug.world(); const id = w.grid.occ[w.grid.idx(g.door.x, g.door.y)]; return !!id && !w.buildings.get(id).constructing; }, g);
+const sealed = await page.evaluate((g) => { const w = window.__debug.world(); const id = w.grid.occ[w.grid.idx(g.door.x, g.door.y)]; return !!id; }, g);
 console.log('sealed', sealed, 'harvesters', s1.myBuildings.filter((b) => b.btype === 'harvester').length);
-console.log('t', s1.time.toFixed(0), 'buildings', s1.myBuildings.map((b) => b.btype + (b.constructing ? '*' : '')).join(','), 'amber', s1.amber.toFixed(0));
+console.log('t', s1.time.toFixed(0), 'buildings', s1.myBuildings.map((b) => b.btype + (b.level + 1)).join(','), 'amber', s1.amber.toFixed(0));
 
 // fast forward into mid-game and look at our base / alerts
 await page.evaluate(() => window.__debug.fastForward(240));

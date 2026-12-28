@@ -59,7 +59,7 @@ export function tryRoar(world: World, h: Unit, force = false): boolean {
   if (!rank) return false;
   const cfg = HUNTER_SKILLS.roar;
   const r = cfg.radius[rank - 1] * TILE;
-  const towers = [...world.buildings.values()].filter((b) => !b.constructing && BUILDINGS[b.btype].category === 'tower' && b.silenceT <= 0 && distToBuilding(h.x, h.y, b) <= r);
+  const towers = [...world.buildings.values()].filter((b) => BUILDINGS[b.btype].category === 'tower' && b.silenceT <= 0 && distToBuilding(h.x, h.y, b) <= r);
   if (!force && towers.length < 2) return false;
   for (const b of towers) b.silenceT = cfg.silence[rank - 1];
   for (const b of [...world.buildings.values()]) {

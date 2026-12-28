@@ -63,7 +63,7 @@ check('A* path reaches grove centre (around trees)', dist < 24, `dist=${dist.toF
 // --- walking in took the room; the shelter came with it
 s = await state();
 const shelter = s.myBuildings.find((b) => b.btype === 'shelter');
-check('entering the free room took it, shelter included', !!shelter && !shelter.constructing, JSON.stringify(shelter));
+check('entering the free room took it, shelter included', !!shelter, JSON.stringify(shelter));
 
 // --- harvester: find a free 2x2 spot inside the grove
 const spot = await page.evaluate((g) => {
@@ -76,6 +76,7 @@ const spot = await page.evaluate((g) => {
   }
   return null;
 }, g);
+const played0 = await page.evaluate(() => window.__game.sfx.played);
 const amberBefore = (await state()).amber;
 await page.keyboard.press('Space');
 await page.keyboard.press('q');
@@ -84,16 +85,16 @@ await page.mouse.move(p.x, p.y);
 await page.waitForTimeout(50);
 await shot('03-placement-preview');
 await page.mouse.click(p.x, p.y);
+await page.waitForTimeout(200); // it goes up in real time, with its sound
 await ff(10);
 s = await state();
 const harv = s.myBuildings.find((b) => b.btype === 'harvester');
-check('harvester built via hotkey Q', !!harv && !harv.constructing);
+check('harvester built via hotkey Q', !!harv);
 check('amber was spent on harvester', s.amber < amberBefore + 25, `before=${amberBefore.toFixed(0)} now=${s.amber.toFixed(0)}`);
 const a0 = s.amber;
 await ff(10);
 s = await state();
 check('economy: harvester+shelter produce income', s.amber - a0 > 20, `+${(s.amber - a0).toFixed(1)} in 10s`);
-const played0 = await page.evaluate(() => window.__game.sfx.played);
 await page.waitForTimeout(2500);
 const audio = await page.evaluate(() => ({ state: window.__game.sfx.state(), played: window.__game.sfx.played }));
 check('synth audio runs and voices live events', audio.state === 'running' && audio.played > played0, JSON.stringify(audio));
@@ -110,13 +111,14 @@ for (const t of gaps) {
 }
 await page.waitForTimeout(80);
 s = await state();
-const queued = s.unit.orders;
+// a wall stands the moment it is reached, so count finished ones too
+const queued = s.unit.orders + s.myBuildings.filter((b) => b.btype === 'wall').length;
 await page.keyboard.up('Shift');
 check('Shift continuous placement queues multiple walls', queued >= gaps.length, `queued=${queued}`);
 await shot('04-queued-walls');
 await ff(20);
 s = await state();
-const walls = s.myBuildings.filter((b) => b.btype === 'wall' && !b.constructing);
+const walls = s.myBuildings.filter((b) => b.btype === 'wall');
 check('queued walls constructed', walls.length >= gaps.length, `walls=${walls.length}`);
 
 // --- drag-paint a wall line (4 tiles) in one gesture
@@ -132,7 +134,8 @@ const run = await page.evaluate((g) => {
 }, g);
 if (run) {
   await page.keyboard.press('Space');
-  const before = (await state()).unit.orders;
+  const jobs = (o) => o.unit.orders + o.myBuildings.filter((b) => b.btype === 'wall').length;
+  const before = jobs(await state());
   await page.keyboard.press('w');
   const a = await tileScreen(run.x, run.y);
   const z = await tileScreen(run.x + 3, run.y);
@@ -141,7 +144,7 @@ if (run) {
   await page.mouse.move(z.x, z.y, { steps: 6 });
   await page.mouse.up();
   await page.waitForTimeout(80);
-  const after = (await state()).unit.orders;
+  const after = jobs(await state());
   check('drag-paint queues a whole wall line', after - before === 4, `queued ${after - before}`);
   await ff(15);
   await page.keyboard.press('Space');
@@ -157,11 +160,8 @@ s = await state();
 check('left-click selects building', s.selection.includes(wall.id));
 await page.keyboard.press('q');
 await page.waitForTimeout(100);
-const up = await page.evaluate((id) => !!window.__debug.world().buildings.get(id).upgrading, wall.id);
-check('Q upgrades selected wall', up);
-await ff(5);
 s = await state();
-check('upgrade completes to level 2', s.myBuildings.find((b) => b.id === wall.id).level === 1);
+check('Q upgrades the selected wall at once', s.myBuildings.find((b) => b.id === wall.id).level === 1);
 
 // --- damage + right-click repair
 await page.evaluate((id) => { const b = window.__debug.world().buildings.get(id); b.hp = b.maxHp * 0.4; }, harv.id);

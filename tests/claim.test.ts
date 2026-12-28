@@ -33,7 +33,7 @@ describe('taking a room', () => {
     expect(homeOf(w, 0)).toBeNull();
     run(w, 30);
     expect(homeOf(w, 0)?.grove).toBe(g);
-    expect(homeOf(w, 0)?.shelter.constructing).toBe(false);
+    expect(homeOf(w, 0)?.shelter.hp).toBe(homeOf(w, 0)?.shelter.maxHp);
     expect(g.claimedBy).toBe(0);
     expect(w.players[0].amber).toBeGreaterThanOrEqual(amber);
     expect(inRoom(g, Math.floor(u.x / TILE), Math.floor(u.y / TILE))).toBe(true);

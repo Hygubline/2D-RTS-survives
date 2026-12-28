@@ -21,7 +21,7 @@ Classic scheme (`?controls=classic` or the menu toggle):
 |---|---|
 | LMB click / drag | select unit/building / box select (own units first, then buildings) |
 | Double-click / Ctrl+click | select all of that type on screen |
-| RMB | contextual: ground=move, enemy=attack, own damaged building=repair, construction site=help build |
+| RMB | contextual: ground=move, enemy=attack, own damaged building=repair |
 | Shift + order | append to queue; Shift while placing = keep placing (continuous build) |
 | Q W E R / A S D F / Z X C V | command card grid hotkeys |
 | Space | select + center own Warden; Ctrl+0-9 / 0-9 control groups |
@@ -35,7 +35,9 @@ Perf rule: no per-frame `createRadialGradient` — use cached sprites (`glow()`)
 Feedback requirement: click marker and UI response in the same frame as input; sim executes next tick (≤50 ms).
 
 ## 3. Economy model
-- Income levels grow ~×2.3; cost(n) = payback(n) × Δincome(n). Keep payback ~40–75 s (15-minute tempo) and monotonically rising.
+- Twenty-level buildings come from anchor levels in `balance.ts`, spread by `ladder()` (`config/levels.ts`); tune anchors, never single steps. Income grows ~×2.3 per anchor; keep payback under 100 s.
+- Building and upgrading take no time. Only training, the altar charge and the door lock after a broken gate do.
+- Blind boxes (`config/blindbox.ts`) must stay close to fair (expected worth 0.95–1.5 × price) and show their odds.
 - Defense must be "time purchase": wallEHP / hunterSiegeDPS ≈ 12 s early → 30 s late.
 - After any balance change run `npm run simulate` and check: hunter win-rate 30–60 % across strategies, no strategy dominates by > 25 pts, average game length > 9 min (dawn is 15:00).
 
@@ -56,10 +58,14 @@ Feedback requirement: click marker and UI response in the same frame as input; s
 
 ## 6b. Late game (src/config/lategame.ts)
 - Arc (15-minute tempo): escape (0–3:30) → hold (3:30–7) → counter-attack (7–12, altar from 10:00) → Blood Moon showdown (12–15, no respawns). Phase times live only in `PHASES`; UI text must read them, never hardcode clock times. Never lengthen the game with raw hp/dmg inflation — use phases, perks, army, skills, evolution.
-- Tower tiers must change *behaviour* (multishot, mark, freeze, shatter, burn, meteor, thorns) and look different.
-- Track the **counter-attack index** in the simulator: should be < 1 at 3.5 min and > 2 by 10 min.
+- Every level must look different (`lookOf` + `rankArt.ts`; check with `scripts/shots-buildings.mjs`). Towers, walls and gates change *behaviour* at Lv5/10/15/20 (multishot, mark, freeze, shatter, burn, meteor, thorns) and look different.
+- Track the **counter-attack index** in the simulator: should be < 1.5 at 3.5 min (instant building raised it from ~0.9) and > 2 by 10 min; about a fifth of matches or more should reach the Blood Moon.
 - AI placement must keep the warden connected (no self-walling) and only use reachable spots.
 - Dev phase jump (`?dev=1&jump=15&route=legion`) must hand over an undecided state with the player's base alive.
+
+## 6c. Blessings (src/config/blessings.ts)
+- Three cards every 2.5 min from 2:00; new cards are table rows. The pack gets `packSoulfire` / `packXp` per round as the counterweight: retune those two after changing cards, then rerun `npm run simulate`.
+- Gambling cards keep `want: 0` so neither the AI nor the timeout ever bets for a player.
 
 ## 7. Playtest acceptance (run with Playwright, see `scripts/playtest.mjs`)
 1. Page loads with no console errors; start screen → game.
@@ -68,7 +74,7 @@ Feedback requirement: click marker and UI response in the same frame as input; s
    Early-game guidance: `ui/objectives.ts` (pure, unit-tested checklist, hidden after the mid phase (3:30) or when done) and the build-ghost label (name, cost, count for drag lines, blocked reason). Screenshot with `node scripts/dev/guide-shots.mjs`.
    Audio: `audio/sfx.ts` synthesizes every sound with Web Audio (no files). `soundFor(event)` is the pure, unit-tested event→cue map; only events the player can see on screen are voiced (own building lost / own warden down / alerts always are). Per-sound cooldowns + a voice cap keep fights readable. Fast-forward and dev jumps are silent (`drainEvents(audible=false)`). M / top-bar button mutes (persisted in localStorage). Sim commands apply on the next tick: playtests must wait ≥1 tick before reading orders.
 3. Select Warden (click), move via RMB, path goes around trees.
-4. Place Amber Tap (Q hotkey) → construction completes → amber/s rises.
+4. Place Amber Tap (Q hotkey) → it stands at once → amber/s rises.
 5. Box-select, Shift-queue two walls, continuous placement works.
 6. Building selected → upgrade/demolish buttons work; repair works.
 7. Hunter awakens at grace end, attacks buildings, towers damage it.

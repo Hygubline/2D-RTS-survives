@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DT, MATCH } from '../src/config/balance';
+import { BUILDINGS, DT, MATCH } from '../src/config/balance';
 import { ALTAR, ARMY, ARMY_RULES, ECON, effectiveIncome, EVOLUTION, PHASES, perkAt } from '../src/config/lategame';
 import { applyCommands, issueCommand } from '../src/sim/commands';
 import { tryPounce } from '../src/sim/hunterSkills';
@@ -31,12 +31,29 @@ describe('economy snowball control', () => {
 
 describe('tower tier perks', () => {
   it('unlock qualitatively different behaviour at specific levels', () => {
-    expect(perkAt('bolt', 1)).toBeNull();
-    expect(perkAt('bolt', 2)?.multishot).toBe(2);
-    expect(perkAt('bolt', 4)?.mark).toBeDefined();
-    expect(perkAt('frost', 1)?.freezeEvery).toBe(4);
-    expect(perkAt('lance', 2)?.meteor).toBeDefined();
-    expect(perkAt('wall', 4)?.thorns).toBeGreaterThan(perkAt('wall', 2)!.thorns!);
+    expect(perkAt('bolt', 3)).toBeNull();
+    expect(perkAt('bolt', 9)?.multishot).toBe(2);
+    expect(perkAt('bolt', 19)?.mark).toBeDefined();
+    expect(perkAt('frost', 9)?.freezeEvery).toBe(4);
+    expect(perkAt('lance', 19)?.meteor).toBeDefined();
+    expect(perkAt('wall', 19)?.thorns).toBeGreaterThan(perkAt('wall', 9)!.thorns!);
+  });
+
+  it.each([['bolt', 19, 'markT'], ['frost', 4, 'rootT'], ['frost', 14, 'rootT'], ['lance', 4, 'burnT'], ['lance', 19, 'burnT']] as const)('%s at level index %i reaches a lone target, and both when its shot splashes', (btype, level, status) => {
+    const w = awakeWorld();
+    const pack = w.hunterPlayerIds.map((id) => hunterUnitOf(w, id)!);
+    const h = pack[0];
+    const at = { x: Math.floor(h.x / 32) + 2, y: Math.floor(h.y / 32) };
+    const b = placeBuilding(w, 0, btype, at.x, at.y);
+    b.level = level;
+    b.maxHp = b.hp = 1e6;
+    const seen = new Set<number>();
+    for (let i = 0; i < 20 * 20; i++) {
+      for (const u of pack) Object.assign(u, { hp: 1e6, x: at.x * 32 - 48, px: at.x * 32 - 48, y: at.y * 32, py: at.y * 32 });
+      stepWorld(w, { ai: false });
+      for (const u of pack) if (u.status[status] > 0) seen.add(u.id);
+    }
+    expect(seen.size).toBe(BUILDINGS[btype].levels[level].splash || perkAt(btype, level)?.meteor ? 2 : 1);
   });
 
   it('a frozen hunter cannot pounce (counterplay)', () => {
@@ -68,8 +85,7 @@ describe('tower tier perks', () => {
     const w = awakeWorld();
     const h = hunterUnit(w)!;
     const wall = placeBuilding(w, 0, 'wall', Math.floor(h.x / 32) + 2, Math.floor(h.y / 32));
-    wall.constructing = false;
-    wall.level = 4;
+    wall.level = 19;
     wall.maxHp = wall.hp = 12000;
     const hp0 = h.hp;
     damageEntity(w, wall, 200, h, 'melee');
@@ -84,7 +100,6 @@ describe('barracks and army', () => {
     p.amber = 100000;
     const g = w.groves[0];
     const b = placeBuilding(w, 0, 'barracks', g.cx - 1, g.cy - 1);
-    b.constructing = false;
     issueCommand(w, 0, { t: 'train', buildingId: b.id, utype: 'ranger' });
     applyCommands(w);
     expect(p.amber).toBe(100000 - ARMY.ranger.cost);
@@ -124,7 +139,6 @@ describe('final showdown', () => {
     w.time = PHASES.altarUnlockAt;
     const g = w.groves[1];
     const altar = placeBuilding(w, 0, 'altar', g.cx - 1, g.cy - 1);
-    altar.constructing = false;
     step(w, ALTAR.charge + 1);
     expect(w.winner).toBe('survivor');
     expect(w.endReason).toBe('altar');
