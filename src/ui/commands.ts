@@ -1,11 +1,11 @@
-import { BUILDINGS, investedValue, ITEM_SLOTS, ITEMS, SURVIVOR, type BuildingType } from '../config/balance';
-import { BOX_ODDS } from '../config/blindbox';
+import { BUILDINGS, ITEM_SLOTS, ITEMS, SURVIVOR, type BuildingType } from '../config/balance';
+import { boxOdds } from '../config/blindbox';
 import { ARMY, HUNTER_SKILLS, PERKS, perkAt, type ArmyType, type HunterSkill } from '../config/lategame';
 import { levelName } from '../config/levels';
 import { skillRank } from '../sim/hunterSkills';
 import { checkTrain } from '../sim/commands';
-import { isArmy, type Building, type Unit, type World } from '../sim/types';
-import { armyCap, armyCount, buildCost, checkBuild, checkUpgrade } from '../sim/world';
+import { isArmy, type Building, type Player, type Unit, type World } from '../sim/types';
+import { armyCap, armyCount, buildCost, checkBuild, checkUpgrade, paidValue } from '../sim/world';
 import { ICONS } from './icons';
 
 export const GRID_KEYS = ['Q', 'W', 'E', 'R', 'A', 'S', 'D', 'F', 'Z', 'X', 'C', 'V'];
@@ -25,7 +25,9 @@ export interface CardButton {
 }
 
 const BUILD_SLOTS: BuildingType[] = ['harvester', 'wall', 'gate', 'bolt', 'frost', 'lance', 'repair', 'lab', 'mystery', 'barracks', 'altar'];
-const boxLine = (): string => BOX_ODDS.map((o) => `${o.name} ${o.chance}%`).join(' · ');
+/** The odds are open: a gamble, not a trick. They follow the clock, and so does this line. */
+export const boxLine = (world: World, p: Player): string =>
+  `${boxOdds(world.time, p.comebackBoxes > 0).filter((o) => o.chance > 0).map((o) => `${o.name} ${o.chance}%`).join(' · ')}${p.comebackBoxes ? `<br><b>东山再起</b>：还有 ${p.comebackBoxes} 个不会空，而且越晚越强` : '，越晚越好'}`;
 
 function buildingStatLine(btype: BuildingType, level: number): string {
   const lv = BUILDINGS[btype].levels[level];
@@ -74,7 +76,7 @@ export function cardFor(world: World, playerId: number, sel: (Unit | Building)[]
         icon: ICONS[bt],
         label: def.name,
         cost: buildCost(world, p, bt),
-        desc: `${def.desc}<br><span class="stat">${bt === 'mystery' ? boxLine() : buildingStatLine(bt, 0)}</span>${perkPreview(bt, -1)}`,
+        desc: `${def.desc}<br><span class="stat">${bt === 'mystery' ? boxLine(world, p) : buildingStatLine(bt, 0)}</span>${perkPreview(bt, -1)}`,
         enabled: !err,
         reason: err ?? undefined,
         action: `build:${bt}`,
@@ -132,7 +134,7 @@ export function cardFor(world: World, playerId: number, sel: (Unit | Building)[]
         };
       });
     }
-    const refund = Math.round(investedValue(b.btype, b.level) * SURVIVOR.demolishRefund);
+    const refund = Math.round(paidValue(b) * SURVIVOR.demolishRefund);
     out[11] = { key: 'V', icon: ICONS.demolish, label: '拆除', desc: `拆除并返还约 ${refund} 琥珀（再按一次确认）`, enabled: true, action: 'demolish' };
     return out;
   }

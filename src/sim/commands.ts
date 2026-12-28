@@ -1,4 +1,4 @@
-import { BUILDINGS, investedValue, ITEMS, SURVIVOR, type ItemSlot } from '../config/balance';
+import { BUILDINGS, ITEMS, SURVIVOR, type ItemSlot } from '../config/balance';
 import type { BlessingId } from '../config/blessings';
 import { ARMY, ARMY_RULES, type ArmyType, type HunterSkill } from '../config/lategame';
 import { tryPounce, tryRend, tryRoar } from './hunterSkills';
@@ -6,7 +6,7 @@ import { takeBlessing } from './blessings';
 import { raiseLevel } from './buildings';
 import { factionOf } from './types';
 import type { Building, Order, Player, World } from './types';
-import { armyCap, armyCount, checkBuild, checkUpgrade, hunterUnitOf, msg, removeBuilding, unitStats } from './world';
+import { armyCap, armyCount, checkBuild, checkUpgrade, hunterUnitOf, msg, paidValue, removeBuilding, unitStats } from './world';
 
 /**
  * Serializable player commands. Every action from humans, AI and (later) network
@@ -132,7 +132,7 @@ export function applyCommand(world: World, playerId: number, cmd: Command): void
       for (const id of cmd.buildingIds) {
         const b = world.buildings.get(id);
         if (!b || b.owner !== playerId) continue;
-        const value = investedValue(b.btype, b.level);
+        const value = paidValue(b);
         p.amber += value * SURVIVOR.demolishRefund * (b.hp / b.maxHp > 0.5 ? 1 : 0.5);
         removeBuilding(world, b);
       }

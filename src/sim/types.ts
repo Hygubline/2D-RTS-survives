@@ -89,6 +89,8 @@ export interface Building {
   ty: number;
   size: number;
   level: number;
+  /** worth that came out of a blind box unpaid: no refund and no bounty for it */
+  gift: number;
   hp: number;
   maxHp: number;
   attackCd: number;
@@ -171,6 +173,8 @@ export interface Player {
   /** boxes that cost nothing, and boxes that are at least rare */
   freeBoxes: number;
   luckyBoxes: number;
+  /** boxes left that help a warden back up after a death or a lost room */
+  comebackBoxes: number;
   /** lasting blessings held */
   blessings: BlessingId[];
   /** cards on the table, waiting for a choice */

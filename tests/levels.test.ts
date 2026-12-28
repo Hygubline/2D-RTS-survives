@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDINGS, investedValue, SURVIVOR, TILE } from '../src/config/balance';
-import { BOX, BOX_ODDS, boxPrice, levelWorth } from '../src/config/blindbox';
+import { BOX, BOX_ODDS, boxOdds, boxPrice, comebackWorth, levelWorth } from '../src/config/blindbox';
 import { PERKS } from '../src/config/lategame';
 import { LEVEL_NAMES, lookOf, MILESTONES, TOP_LEVEL } from '../src/config/levels';
 import { sanitizeCommand } from '../src/net/validate';
@@ -9,7 +9,7 @@ import { applyCommand, upgradePlan } from '../src/sim/commands';
 import { freeCells, homeOf } from '../src/sim/home';
 import { stepWorld } from '../src/sim/step';
 import type { World } from '../src/sim/types';
-import { canPlace, createWorld, destroyBuilding, placeBuilding } from '../src/sim/world';
+import { buildCost, canPlace, createWorld, damageEntity, destroyBuilding, paidValue, placeBuilding } from '../src/sim/world';
 
 const LADDERS = ['harvester', 'wall', 'gate', 'bolt', 'frost', 'lance'] as const;
 
@@ -139,6 +139,63 @@ describe('blind box', () => {
     expect(seen.size).toBe(BOX_ODDS.length);
     expect(got / paid).toBeGreaterThan(0.95);
     expect(got / paid).toBeLessThan(1.5);
+  });
+
+  it('has better odds the later it gets, and shows whole percents that add up', () => {
+    const at = (t: number, id: string, comeback = false) => boxOdds(t, comeback).find((o) => o.id === id)!.chance;
+    for (let t = 0; t <= 900; t += 15)
+      for (const back of [false, true]) {
+        const all = boxOdds(t, back);
+        expect(all.reduce((s, o) => s + o.chance, 0)).toBe(100);
+        expect(all.every((o) => Number.isInteger(o.chance) && o.chance >= 0)).toBe(true);
+      }
+    for (const id of ['rare', 'epic', 'legend']) expect(at(720, id)).toBeGreaterThan(at(360, id));
+    for (const id of ['rare', 'epic', 'legend']) expect(at(360, id)).toBeGreaterThan(at(0, id));
+    expect(at(720, 'empty')).toBeLessThan(at(0, 'empty'));
+    expect(at(900, 'epic')).toBe(at(720, 'epic'));
+    expect(at(0, 'empty', true)).toBe(0);
+  });
+
+  it('a death or a lost room brings a few cheap boxes that match the hour', () => {
+    const w = settled();
+    const p = w.players[0];
+    p.boxesOpened = 9;
+    destroyBuilding(w, homeOf(w, 0)!.shelter, w.hunterPlayerIds[0]);
+    expect([p.comebackBoxes, buildCost(w, p, 'mystery')]).toEqual([BOX.comeback, BOX.cost]);
+
+    const v = settled();
+    const q = v.players[0];
+    q.boxesOpened = 9;
+    damageEntity(v, v.units.get(q.unitId)!, 1e6, null, 'melee');
+    expect(q.lives).toBeGreaterThan(0);
+    expect([q.comebackBoxes, buildCost(v, q, 'mystery')]).toEqual([BOX.comeback, BOX.cost]);
+
+    v.time = 600;
+    for (let n = 0; n < BOX.comeback; n++) {
+      const c = freeCells(v, v.groves[0])[0];
+      v.events.length = 0;
+      openBox(v, q, c.x, c.y, BOX.cost);
+      const b = v.buildings.get(v.grid.occ[v.grid.idx(c.x, c.y)])!;
+      expect(b).toBeDefined();
+      expect(b.level).toBeGreaterThanOrEqual(levelWorth(b.btype, comebackWorth(600) * 0.7));
+    }
+    expect(q.comebackBoxes).toBe(0);
+  });
+
+  it('cannot be turned into amber: demolishing pays back only what was paid', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const w = settled(seed);
+      const p = w.players[0];
+      w.time = 700;
+      p.comebackBoxes = 1;
+      const c = freeCells(w, w.groves[0])[0];
+      openBox(w, p, c.x, c.y, 100);
+      const b = w.buildings.get(w.grid.occ[w.grid.idx(c.x, c.y)])!;
+      expect(paidValue(b)).toBeLessThanOrEqual(100);
+      p.amber = 0;
+      applyCommand(w, 0, { t: 'demolish', buildingIds: [b.id] });
+      expect(p.amber).toBeLessThanOrEqual(100 * SURVIVOR.demolishRefund);
+    }
   });
 
   it('turns worth into the highest level that fits', () => {

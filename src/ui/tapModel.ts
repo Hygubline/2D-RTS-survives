@@ -4,7 +4,6 @@
  */
 import { BUILDINGS, type BuildingType, type LevelDef } from '../config/balance';
 import { BLESS, blessMod } from '../config/blessings';
-import { BOX_ODDS } from '../config/blindbox';
 import { PERKS, perkAt, PHASES } from '../config/lategame';
 import { levelName, TOP_LEVEL } from '../config/levels';
 import { CELL } from '../config/rooms';
@@ -12,7 +11,7 @@ import { anchorFor, bodyOf, cellAt, freeCells, homeOf, inHome, isCellFree, isDoo
 import { isArmy, type Building, type Entity, type Player, type World } from '../sim/types';
 import { upgradePlan } from '../sim/commands';
 import { countBuildings } from '../sim/world';
-import { cardFor, GRID_KEYS, type CardButton } from './commands';
+import { boxLine, cardFor, GRID_KEYS, type CardButton } from './commands';
 import { ICONS } from './icons';
 
 export type MenuState =
@@ -149,9 +148,6 @@ const armyEntries = (n: number): CardButton[] => [
   button('X', ICONS.shelter, '全军回家', '所有士兵撤回庇护所旁', 'tap:armyRecall', { enabled: n > 0, reason: '还没有士兵' }),
 ];
 
-/** The odds are open: a gamble, not a trick. */
-const BOX_NOTE = `盲匣：${BOX_ODDS.map((o) => `${o.name} ${o.chance}%`).join(' ')}`;
-
 /** What one more level changes (blessings included), for the "now → next" line of the menu. */
 function statChanges(b: Building, held: Player['blessings']): StatChange[] {
   const lv = BUILDINGS[b.btype].levels;
@@ -248,6 +244,6 @@ export function menuModel(world: World, me: number, m: MenuState): MenuModel | n
   if (m.kind === 'outside') return { title: '屋外', status: '出门就没有墙护着了', hp: null, entries: [walkEntry()] };
   if (!world.grid.buildable(m.tx, m.ty)) return null; // something was built here meanwhile
   const room = homeOf(world, me)?.grove;
-  if (room) return { title: '建造', status: `还剩 ${freeCells(world, room).length} 格`, hp: null, note: BOX_NOTE, entries: buildEntries(world, me, m.tx, m.ty, BUILD_MENU) };
+  if (room) return { title: '建造', status: `还剩 ${freeCells(world, room).length} 格`, hp: null, note: `盲匣：${boxLine(world, world.players[me])}`, entries: buildEntries(world, me, m.tx, m.ty, BUILD_MENU) };
   return { title: '建造', status: '', hp: null, entries: [...buildEntries(world, me, m.tx, m.ty, OPEN_MENU), walkEntry()] };
 }

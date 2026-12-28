@@ -1,5 +1,5 @@
 import { blessMod } from '../config/blessings';
-import { boxPrice } from '../config/blindbox';
+import { BOX, boxPrice } from '../config/blindbox';
 import {
   armorMultiplier,
   BUILDINGS,
@@ -140,6 +140,7 @@ function makePlayer(id: number, faction: 'survivor' | 'hunter'): Player {
     boxesOpened: 0,
     freeBoxes: 0,
     luckyBoxes: 0,
+    comebackBoxes: 0,
     blessings: [],
     offer: null,
     claimAt: 0,
@@ -438,6 +439,7 @@ export function placeBuilding(world: World, owner: number, btype: BuildingType, 
     ty,
     size: def.size,
     level: 0,
+    gift: 0,
     hp: lv.hp,
     maxHp: lv.hp,
     attackCd: 0,
@@ -616,10 +618,20 @@ export function hunterStrike(world: World, h: Unit, target: Entity): void {
   }
 }
 
+/** Amber its owner really put into a building. */
+export const paidValue = (b: Building): number => Math.max(0, investedValue(b.btype, b.level) - b.gift);
+
+/** After a death or a lost room: cheap boxes again, as strong as the hour demands. */
+function grantComeback(world: World, p: Player): void {
+  p.boxesOpened = 0;
+  p.comebackBoxes = BOX.comeback;
+  msg(world, p.id, `东山再起：接下来 ${BOX.comeback} 个盲匣回到起价，不会空，越晚开出越强`, 'good');
+}
+
 /** @param byHunter player id of the hunter that broke it, or -1 */
 export function destroyBuilding(world: World, b: Building, byHunter: number): void {
   const c = buildingCenter(b);
-  const value = investedValue(b.btype, b.level);
+  const value = paidValue(b);
   removeBuilding(world, b);
   const doorway = world.groves.find((g) => g.door.x === b.tx && g.door.y === b.ty);
   if (doorway) doorway.doorLockedUntil = world.time + SURVIVOR.doorRebuildDelay;
@@ -630,7 +642,10 @@ export function destroyBuilding(world: World, b: Building, byHunter: number): vo
     addSoulfire(world, byHunter, value * HUNTER.destroyBountyRatio);
     addHunterXp(world, byHunter, 10 + value * HUNTER.destroyXpRatio);
   }
-  if (b.btype === 'shelter') msg(world, b.owner, `房间失守了！走进一间空房重新安家（${SURVIVOR.shelterRebuildCost} 琥珀）。`, 'bad');
+  if (b.btype === 'shelter') {
+    msg(world, b.owner, `房间失守了！走进一间空房重新安家（${SURVIVOR.shelterRebuildCost} 琥珀）。`, 'bad');
+    grantComeback(world, world.players[b.owner]);
+  }
   if (b.btype === 'altar') emit(world, { e: 'banner', text: '破晓祭坛崩塌', sub: '黎明之光熄灭了……', tone: 'bad' });
 }
 
@@ -679,5 +694,6 @@ export function killUnit(world: World, u: Unit): void {
   addSoulfire(world, killer, HUNTER.killSoulfire + HUNTER.killSoulfirePerLevel * h.level);
   addHunterXp(world, killer, HUNTER.killXp);
   tell(world, 'survivor', p.lives > 0 ? `${p.name} 被${world.players[killer].name}撕碎了！(${MATCH.survivorRespawn}秒后复活，剩余生命 ${p.lives})` : `${p.name} 永远倒下了……`, 'bad');
+  if (p.lives > 0) grantComeback(world, p);
   tell(world, 'hunter', `${world.players[killer].name}猎杀了 ${p.name}`, 'good');
 }

@@ -1,6 +1,6 @@
 /** Opening a blind box. All chance comes from the world's own random stream, so clients agree. */
 import { BUILDINGS, investedValue, TILE } from '../config/balance';
-import { BOX, BOX_ODDS, BOX_POOL, boxPrice, levelWorth, type BoxOdds } from '../config/blindbox';
+import { BOX, BOX_POOL, boxOdds, boxPrice, comebackWorth, levelWorth, type BoxOdds } from '../config/blindbox';
 import type { Player, World } from './types';
 import { countBuildings, emit, finishConstruction, msg, placeBuilding, survivorPlayers } from './world';
 
@@ -17,7 +17,9 @@ export function openBox(world: World, p: Player, tx: number, ty: number, paid: n
   else p.freeBoxes--;
   const lucky = p.luckyBoxes > 0;
   if (lucky) p.luckyBoxes--;
-  const odds: BoxOdds = pick(world, lucky ? BOX_ODDS.filter((o) => o.id !== 'empty' && o.id !== 'common') : BOX_ODDS, (o) => o.chance);
+  const comeback = p.comebackBoxes > 0;
+  if (comeback) p.comebackBoxes--;
+  const odds: BoxOdds = pick(world, boxOdds(world.time, comeback).filter((o) => !lucky || (o.id !== 'empty' && o.id !== 'common')), (o) => o.chance);
   const size = BUILDINGS.mystery.size;
   const at = { x: (tx + size / 2) * TILE, y: (ty + size / 2) * TILE };
   if (odds.id === 'empty') {
@@ -26,7 +28,7 @@ export function openBox(world: World, p: Player, tx: number, ty: number, paid: n
     emit(world, { e: 'box', ...at, owner: p.id, rarity: odds.id, btype: null, level: 0, id: 0, refund });
     return;
   }
-  const worth = price * (odds.min + (odds.max - odds.min) * world.rng.next());
+  const worth = Math.max(price, comeback ? comebackWorth(world.time) : 0) * (odds.min + (odds.max - odds.min) * world.rng.next());
   const pool = BOX_POOL.filter(({ btype }) => {
     const def = BUILDINGS[btype];
     // nothing over its limit, and nothing whose very first level is worth far more than was rolled
@@ -35,6 +37,7 @@ export function openBox(world: World, p: Player, tx: number, ty: number, paid: n
   const { btype } = pick(world, pool, (t) => t.weight);
   const b = placeBuilding(world, p.id, btype, tx, ty);
   b.level = levelWorth(btype, worth);
+  b.gift = Math.max(0, investedValue(btype, b.level) - paid);
   finishConstruction(world, b, true);
   emit(world, { e: 'box', ...at, owner: p.id, rarity: odds.id, btype, level: b.level, id: b.id, refund: 0 });
   if (odds.id === 'legend' || odds.id === 'epic')

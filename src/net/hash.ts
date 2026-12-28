@@ -29,6 +29,7 @@ export function worldHash(world: World): number {
   for (const p of world.players) {
     mix(Math.round(p.amber * 4));
     mix(p.lives);
+    mix(p.boxesOpened * 16 + p.comebackBoxes);
     mix(p.blessings.length);
     for (const id of p.offer?.cards ?? []) mix(BLESSING_IDS.indexOf(id));
     if (p.hunter) {

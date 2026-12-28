@@ -552,6 +552,7 @@ function thinkWarden(world: World, p: Player, u: Unit, m: WardenMemory): void {
     return;
   }
 
+  if (comebackBox(world, p, u, m, g)) return;
   if (lateBuild(world, p, u, m, g, strat)) return;
   if (countBuildings(world, p.id, 'lab') === 0 && mine.filter((b) => b.btype === 'harvester' || BUILDINGS[b.btype].category === 'tower').length >= 4) {
     if (labAction(world, p, u, m, g, 1) !== 'none') return;
@@ -594,6 +595,15 @@ function upgradesOnly(world: World, p: Player, u: Unit, m: WardenMemory, g: Grov
   } finally {
     canBuild = true;
   }
+}
+
+/** Back on its feet after a loss, a warden opens its comeback boxes first. The AI never gambles otherwise. */
+function comebackBox(world: World, p: Player, u: Unit, m: WardenMemory, g: Grove): boolean {
+  if (p.comebackBoxes <= 0 || p.amber < buildCost(world, p, 'mystery')) return false;
+  const spot = findSpot(world, g, 'mystery', m, (x, y) => -Math.abs(doorDist(g, Math.floor(x), Math.floor(y)) - 3));
+  if (!spot) return false;
+  orderBuild(world, p, u, m, 'mystery', spot);
+  return true;
 }
 
 // ---------------- late-game routes ----------------

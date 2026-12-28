@@ -37,7 +37,7 @@ Feedback requirement: click marker and UI response in the same frame as input; s
 ## 3. Economy model
 - Twenty-level buildings come from anchor levels in `balance.ts`, spread by `ladder()` (`config/levels.ts`); tune anchors, never single steps. Income grows ~×2.3 per anchor; keep payback under 100 s.
 - Building and upgrading take no time. Only training, the altar charge and the door lock after a broken gate do.
-- Blind boxes (`config/blindbox.ts`) must stay close to fair (expected worth 0.95–1.5 × price) and show their odds.
+- Blind boxes (`config/blindbox.ts`) start close to fair (expected worth 0.95–1.5 × price), get better with time (`boxOdds(time)`) and always show the current odds. Two comeback boxes after a death or lost room scale with the clock. Unpaid worth sits in `Building.gift` and must never be refundable.
 - Defense must be "time purchase": wallEHP / hunterSiegeDPS ≈ 12 s early → 30 s late.
 - After any balance change run `npm run simulate` and check: hunter win-rate 30–60 % across strategies, no strategy dominates by > 25 pts, average game length > 9 min (dawn is 15:00).
 
